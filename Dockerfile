@@ -4,18 +4,21 @@ WORKDIR /app
 COPY go.mod go.sum ./
 COPY main.go ./
 
+# Install C compiler for CGO (required by embedded dolt)
+RUN apk add --no-cache gcc g++ musl-dev icu-dev
+
 # Build the Go API wrapper
 RUN go build -o beads-api main.go
 
 # Install beads CLI
 # This assumes the beads repo is public. If it's private or you want a specific version,
 # you can copy a pre-built linux binary instead.
-RUN go install github.com/steveyegge/beads/cmd/bd@latest
+RUN CGO_ENABLED=1 go install github.com/steveyegge/beads/cmd/bd@latest
 
 FROM alpine:latest
 
-# Install runtime dependencies required by dolt and beads
-RUN apk add --no-cache bash curl git
+# Install runtime dependencies required by dolt and beads (CGO linked libraries)
+RUN apk add --no-cache bash curl git icu-libs libstdc++ libgcc
 
 # Install Dolt (the underlying SQL engine beads uses)
 RUN curl -L https://github.com/dolthub/dolt/releases/latest/download/install.sh | bash
