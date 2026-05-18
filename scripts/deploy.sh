@@ -7,7 +7,9 @@
 # Optional Environment Variable Overrides:
 #   PROJECT_ID        Google Cloud Project ID (default: reads from .env or gcloud)
 #   REGION            Google Cloud Region (default: 'us-central1')
-#   FEDERATION_REMOTE GCS Bucket for beads federation (default: reads from .env)
+#   BASE_GCS_URI      GCS Bucket for beads federation (default: reads from .env)
+#   USE_IAP           "true" or "false" to force IAP enablement (default: "true")
+#   IAP_GROUP         The Google Group email to grant IAP access to (default: aaie-preview@google.com)
 
 set -e
 
@@ -30,12 +32,15 @@ SERVICE_NAME="beads-run-api"
 APP_IMAGE="gcr.io/${PROJECT_ID}/beads-run:latest"
 SERVICE_ACCOUNT="${SERVICE_NAME}-sa@${PROJECT_ID}.iam.gserviceaccount.com"
 
-FEDERATION_REMOTE=${FEDERATION_REMOTE:-"gs://genai-blackbelt-fishfooding-ghchinoy-beads/abra-go-backup"}
+BASE_GCS_URI=${BASE_GCS_URI:-"gs://genai-blackbelt-fishfooding-ghchinoy-beads"}
+export USE_IAP=${USE_IAP:-"true"}
+export IAP_GROUP=${IAP_GROUP:-"aaie-preview@google.com"}
 
 echo "====================================================="
 echo " Deploying ${SERVICE_NAME} to Cloud Run in ${REGION}"
 echo " Project: ${PROJECT_ID}"
-echo " Remote: ${FEDERATION_REMOTE}"
+echo " Remote Base: ${BASE_GCS_URI}"
+echo " Use IAP: ${USE_IAP}"
 echo "====================================================="
 
 echo "1. Building Application Image..."
@@ -72,19 +77,40 @@ gcloud iam service-accounts add-iam-policy-binding "${SERVICE_ACCOUNT}" \
     --role="roles/iam.serviceAccountUser" \
     --condition=None --quiet >/dev/null
 
+if [ "${USE_IAP}" = "true" ]; then
+    echo "Using IAP for service..."
+    IAP_FLAGS="--no-allow-unauthenticated"
+else
+    echo "Deploying public service..."
+    IAP_FLAGS="--allow-unauthenticated"
+fi
+
 echo "3. Deploying to Cloud Run..."
 gcloud run deploy "${SERVICE_NAME}" \
     --image="${APP_IMAGE}" \
     --region="${REGION}" \
     --project="${PROJECT_ID}" \
     --service-account="${SERVICE_ACCOUNT}" \
-    --allow-unauthenticated \
+    ${IAP_FLAGS} \
     --port=8080 \
     --memory="1Gi" \
     --cpu="1" \
-    --set-env-vars="FEDERATION_REMOTE=${FEDERATION_REMOTE}" \
+    --set-env-vars="BASE_GCS_URI=${BASE_GCS_URI}" \
     --quiet
 
 NEW_SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} --project ${PROJECT_ID} --region ${REGION} --format='value(status.url)')
+
+if [ "${USE_IAP}" = "true" ]; then
+    echo "🔐 Configuring IAP Access for ${IAP_GROUP}..."
+    gcloud iap web add-iam-policy-binding \
+        --member="group:${IAP_GROUP}" \
+        --role="roles/iap.httpsResourceAccessor" \
+        --resource-type="cloud-run" \
+        --region="${REGION}" \
+        --service="${SERVICE_NAME}" \
+        --project="${PROJECT_ID}" \
+        --condition=None \
+        --quiet
+fi
 
 echo "Deployment completed successfully! Your app is live at: ${NEW_SERVICE_URL}"
