@@ -164,10 +164,11 @@ export class BeadsExplorer extends LitElement {
       return;
     }
 
-    const item = selection[0];
+    const item = selection[0] as HTMLElement;
     if (!item) return;
 
-    const issueId = item.value;
+    // Shoelace sl-tree-item might not expose 'value' as a property in all versions, safe fallback to attribute
+    const issueId = (item as any).value || item.getAttribute('value');
     if (!issueId) return;
 
     try {
