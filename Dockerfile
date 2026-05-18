@@ -1,5 +1,13 @@
-FROM golang:alpine AS builder
+# Stage 1: Build the UI
+FROM node:20-alpine AS ui-builder
+WORKDIR /ui
+COPY ui/package*.json ./
+RUN npm ci
+COPY ui/ ./
+RUN npm run build
 
+# Stage 2: Build the Go API and Beads CLI
+FROM golang:alpine AS go-builder
 WORKDIR /app
 COPY go.mod go.sum ./
 COPY main.go ./
@@ -15,6 +23,7 @@ RUN go build -o beads-api main.go
 # you can copy a pre-built linux binary instead.
 RUN CGO_ENABLED=1 go install github.com/steveyegge/beads/cmd/bd@latest
 
+# Stage 3: Final runtime image
 FROM alpine:latest
 
 # Install runtime dependencies required by dolt and beads (CGO linked libraries)
@@ -26,10 +35,13 @@ RUN curl -L https://github.com/dolthub/dolt/releases/latest/download/install.sh 
 WORKDIR /app
 
 # Copy the API binary from builder
-COPY --from=builder /app/beads-api .
+COPY --from=go-builder /app/beads-api .
 
 # Copy the beads binary
-COPY --from=builder /go/bin/bd /usr/local/bin/bd
+COPY --from=go-builder /go/bin/bd /usr/local/bin/bd
+
+# Copy the built UI static files
+COPY --from=ui-builder /ui/dist ./ui/dist
 
 # Environment variables
 ENV PORT=8080
