@@ -119,24 +119,12 @@ func ensureWorkspace(projectID string) (string, error) {
 		return "", fmt.Errorf("failed to create directory %s: %w", projectPath, err)
 	}
 
-	// Init beads (skip-agents, non-interactive)
-	_, err := runBdCmd(projectPath, "init", "--skip-agents", "--non-interactive")
+	remoteURI := strings.TrimSuffix(baseGCSURI, "/") + "/" + projectID
+
+	// Init beads with remote cloning enabled (handles both empty and existing databases safely)
+	_, err := runBdCmd(projectPath, "init", "--skip-agents", "--non-interactive", "--remote", remoteURI)
 	if err != nil {
 		return "", fmt.Errorf("failed to initialize beads for %s: %w", projectID, err)
-	}
-
-	remoteURI := strings.TrimSuffix(baseGCSURI, "/") + "/" + projectID
-	
-	// Config remote
-	_, err = runBdCmd(projectPath, "config", "set", "federation.remote", remoteURI)
-	if err != nil {
-		return "", fmt.Errorf("failed to set federation remote for %s: %w", projectID, err)
-	}
-
-	// Pull from GCS
-	_, err = runBdCmd(projectPath, "dolt", "pull")
-	if err != nil {
-		log.Printf("Failed to pull from %s (might be empty): %v", remoteURI, err)
 	}
 
 	return projectPath, nil

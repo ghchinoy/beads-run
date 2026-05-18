@@ -1,33 +1,33 @@
-# Beads Run on Cloud Run
+# Beads Run API - Operational Guidelines
 
-## Objective
-To deploy a lightweight, stateless web API on Google Cloud Run that wraps the `bd` (Beads) CLI and synchronizes its underlying Dolt database with Google Cloud Storage (GCS) via Federation.
+This file serves as the core context and operational directive for AI agents working on the `beads-run` repository. It outlines the overarching objectives, architectural techniques, and strict operational rules.
 
-## Architecture
-- **Stateless Cloud Run Service:** Handles web requests (e.g., `/issues`, `/sync`) using a Go binary (`main.go`).
-- **Local Embedded State:** On container startup, `start.sh` initializes a local Beads workspace (`bd init --server`) in the container's ephemeral file system.
-- **GCS Federation:** The startup script sets the `federation.remote` to a provided GCS bucket and runs `bd dolt pull` to fetch the current database state into the local container.
-- **Dolt Server:** The container runs a background `bd dolt start` server to accept local queries from the `bd` CLI.
-- **Go API Wrapper:** A lightweight Go HTTP server provides endpoints that shell out to the `bd` CLI to retrieve or sync data.
+## Overall Objectives
+The primary goal of this project is to build and maintain a lightweight, stateless Cloud Run service that wraps the `bd` (Beads) CLI and synchronizes its underlying Dolt database with Google Cloud Storage (GCS) via Federation. The API supports dynamic, path-based access to multiple beads federated projects backed by a single GCS bucket.
 
-## Next Steps for Deployment
+## Technical Architecture & Techniques
 
-1. **Verify Binary Access:** The `Dockerfile` currently attempts to `go install` the `bd` binary from GitHub. If the Beads repository is private, you will need to adjust the Dockerfile to either use a GitHub token during the build, or copy a pre-built local `bd` binary into the container.
-2. **Build the Container:**
-   ```bash
-   gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/beads-run
-   ```
-3. **Deploy to Cloud Run:**
-   Deploy the container, ensuring you pass the `FEDERATION_REMOTE` environment variable so the container knows where to pull its state from on startup.
-   ```bash
-   gcloud run deploy beads-run-api \
-     --image gcr.io/YOUR_PROJECT_ID/beads-run \
-     --platform managed \
-     --allow-unauthenticated \
-     --set-env-vars="FEDERATION_REMOTE=gs://genai-blackbelt-fishfooding-ghchinoy-beads/abra-go-backup"
-   ```
-4. **IAM Permissions:** Ensure that the default compute service account (or the specific service account attached to the Cloud Run service) has the **Storage Object Admin** role on the target GCS bucket.
+### Backend (Go + http.ServeMux)
+* **API Wrapper:** The Go backend serves as a stateless HTTP API proxy. It uses the `os/exec` package to invoke the `bd` CLI binary locally against dynamic workspaces.
+* **Lazy Initialization:** When a specific project is requested, the API checks if a local workspace exists in `/tmp/beads-workspaces/{project_id}`. If not, it provisions the workspace using `bd init --remote` and pulls the latest state from GCS.
+* **GCS Interaction:** The API uses the native `cloud.google.com/go/storage` Go SDK to perform operations like listing directories (projects) directly from the GCS bucket (`BASE_GCS_URI`), avoiding the need to install the heavy `gcloud` CLI in the container.
+* **Statelessness:** No background Dolt server is needed. The `bd` CLI is invoked with the `-C` flag (or `cmd.Dir`) to run queries directly against the local Dolt database files.
 
-## Usage
-- **List Issues:** `GET /issues` -> Returns JSON of the current local state.
-- **Sync:** `GET /sync` -> Pulls latest changes from GCS and pushes any new local changes back to GCS.
+## Operational Rules
+
+1. **Issue Tracking (`bd` / beads):**
+   * **MANDATORY:** You must use `bd` for all task tracking. Do NOT use markdown TODO lists.
+   * Run `bd ready` to see active work. Use `bd show <id>`, `bd update <id> --claim`, and `bd close <id>`.
+   * When closing an epic or completing significant work, ensure all tracking is resolved and synced via `bd dolt push`.
+
+2. **Shell Commands & Interactivity:**
+   * **NEVER** use interactive flags for shell commands. Commands like `cp`, `rm`, `mv` must be run with force flags (e.g., `rm -rf`, `cp -f`) to prevent the agent from hanging indefinitely on hidden prompts.
+   * If a command is prone to blocking or pagination, pipe it or use appropriate flags (`--no-pager`).
+
+3. **Git Workflow:**
+   * Validate your changes with `make build` before committing.
+   * Write descriptive, conventional commit messages.
+   * Always run `git pull --rebase`, followed by `bd dolt push`, and finally `git push` to ensure remote tracking stays perfectly synchronized.
+
+4. **Testing:**
+   * Rely on the provided native and container validation scripts (`scripts/validate_native.sh`, `scripts/validate_local.sh`) to test the API locally before committing changes.

@@ -53,7 +53,7 @@ Use the provided deployment script:
 
 ```bash
 export PROJECT_ID="my-gcp-project"
-export FEDERATION_REMOTE="gs://my-bucket/beads-remotes"
+export BASE_GCS_URI="gs://my-bucket/beads-remotes"
 ./scripts/deploy.sh
 ```
 

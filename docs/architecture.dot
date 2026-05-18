@@ -21,4 +21,5 @@ digraph Architecture {
     Client -> GoAPI [label=" HTTP GET /projects/{id}/*"];
     GoAPI -> BDCLI [label=" lazy init & pull\n(if missing)"];
     BDCLI -> GCS [label=" syncs (pull/push)"];
+    GoAPI -> GCS [label=" lists directories\nvia Go SDK\n(GET /projects)"];
 }
