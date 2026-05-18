@@ -59,4 +59,16 @@ export BASE_GCS_URI="gs://my-bucket/beads-remotes"
 
 ## Testing
 
+### Local Validation
 For local validation using Apple's `container` CLI, see [docs/manual-testing.md](docs/manual-testing.md).
+
+### Cloud Run (Deployed) Validation
+Because the deployed service uses Identity-Aware Proxy (IAP) / IAM authentication (`--no-allow-unauthenticated`), you must pass an **Identity Token** (not an Access Token) to authenticate.
+
+```bash
+# Get the URL of your deployed service
+export SERVICE_URL=$(gcloud run services describe beads-run-api --region us-central1 --format='value(status.url)')
+
+# Call the endpoint using your Identity Token
+curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" "${SERVICE_URL}/projects" | jq .
+```
