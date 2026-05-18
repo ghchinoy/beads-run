@@ -12,6 +12,12 @@ import '@shoelace-style/shoelace/dist/components/option/option.js';
 import '@shoelace-style/shoelace/dist/components/button/button.js';
 import '@shoelace-style/shoelace/dist/components/details/details.js';
 import '@shoelace-style/shoelace/dist/components/spinner/spinner.js';
+import '@shoelace-style/shoelace/dist/components/switch/switch.js';
+import '@shoelace-style/shoelace/dist/components/icon/icon.js';
+import '@shoelace-style/shoelace/dist/components/icon-button/icon-button.js';
+import '@shoelace-style/shoelace/dist/components/dropdown/dropdown.js';
+import '@shoelace-style/shoelace/dist/components/menu/menu.js';
+import '@shoelace-style/shoelace/dist/components/menu-item/menu-item.js';
 
 interface Issue {
   id: string;
@@ -73,6 +79,8 @@ export class BeadsExplorer extends LitElement {
   @state() private loading = false;
   @state() private error = '';
   @state() private showAll = false;
+  @state() private detailsLoading = false;
+  @state() private refreshCadence = 10000;
   
   private refreshInterval: number | null = null;
 
@@ -102,11 +110,14 @@ export class BeadsExplorer extends LitElement {
   }
 
   private startAutoRefresh() {
-    this.refreshInterval = window.setInterval(() => {
-      if (this.projectId && !this.loading) {
-        this.fetchIssues(true);
-      }
-    }, 10000) as unknown as number; // 10s
+    this.stopAutoRefresh();
+    if (this.refreshCadence > 0) {
+      this.refreshInterval = window.setInterval(() => {
+        if (this.projectId && !this.loading) {
+          this.fetchIssues(true);
+        }
+      }, this.refreshCadence) as unknown as number;
+    }
   }
 
   private stopAutoRefresh() {
@@ -171,6 +182,7 @@ export class BeadsExplorer extends LitElement {
     const issueId = (item as any).value || item.getAttribute('value');
     if (!issueId) return;
 
+    this.detailsLoading = true;
     try {
       const response = await fetch(`/api/projects/${this.projectId}/issues/${issueId}`);
       if (response.ok) {
@@ -180,6 +192,8 @@ export class BeadsExplorer extends LitElement {
       }
     } catch (e) {
       console.error("Failed to load issue details", e);
+    } finally {
+      this.detailsLoading = false;
     }
   }
 
@@ -201,6 +215,12 @@ export class BeadsExplorer extends LitElement {
     if (this.projectId) {
       this.fetchIssues();
     }
+  }
+
+  private handleCadenceChange(e: CustomEvent) {
+    const item = e.detail.item;
+    this.refreshCadence = parseInt(item.value, 10);
+    this.startAutoRefresh();
   }
 
   render() {
@@ -227,6 +247,16 @@ export class BeadsExplorer extends LitElement {
         >
           Show All
         </sl-switch>
+        <sl-dropdown>
+          <sl-icon-button slot="trigger" name="gear" label="Settings"></sl-icon-button>
+          <sl-menu @sl-select="${this.handleCadenceChange}">
+            <sl-menu-item value="5000" type="checkbox" ?checked="${this.refreshCadence === 5000}">5 seconds</sl-menu-item>
+            <sl-menu-item value="10000" type="checkbox" ?checked="${this.refreshCadence === 10000}">10 seconds</sl-menu-item>
+            <sl-menu-item value="30000" type="checkbox" ?checked="${this.refreshCadence === 30000}">30 seconds</sl-menu-item>
+            <sl-menu-item value="60000" type="checkbox" ?checked="${this.refreshCadence === 60000}">60 seconds</sl-menu-item>
+            <sl-menu-item value="0" type="checkbox" ?checked="${this.refreshCadence === 0}">Off</sl-menu-item>
+          </sl-menu>
+        </sl-dropdown>
       </div>
 
       ${this.error ? html`<div style="color: red; margin-bottom: 1rem;">${this.error}</div>` : ''}
@@ -245,7 +275,9 @@ export class BeadsExplorer extends LitElement {
 
         <div class="panel">
           <h2>Issue Details</h2>
-          ${this.selectedIssue ? html`
+          ${this.detailsLoading 
+            ? html`<div class="loading"><sl-spinner></sl-spinner> Loading details...</div>` 
+            : this.selectedIssue ? html`
             <sl-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
               <p><strong>Status:</strong> ${this.selectedIssue.status}</p>
               <p><strong>Priority:</strong> ${this.selectedIssue.priority}</p>
