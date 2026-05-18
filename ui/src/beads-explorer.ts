@@ -257,7 +257,7 @@ export class BeadsExplorer extends LitElement {
           label="Project ID"
           placeholder="Select a project"
           .value="${this.projectId}"
-          @wa-change="${this.handleProjectChange}"
+          @change="${this.handleProjectChange}"
           style="min-width: 250px;"
         >
           ${this.availableProjects.map(p => html`<wa-option value="${p}">${p}</wa-option>`)}
