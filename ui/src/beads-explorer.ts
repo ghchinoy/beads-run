@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
 // Web Awesome CSS
-import '@awesome.me/webawesome/dist/styles/themes/default.css';
+import '@awesome.me/webawesome/dist/styles/themes/shoelace.css';
 
 // Set base path for lazy-loaded assets (SVGs, etc)
 import { setBasePath } from '@awesome.me/webawesome/dist/utilities/base-path.js';
@@ -21,6 +21,10 @@ import '@awesome.me/webawesome/dist/components/dropdown-item/dropdown-item.js';
 import '@awesome.me/webawesome/dist/components/spinner/spinner.js';
 import '@awesome.me/webawesome/dist/components/details/details.js';
 import '@awesome.me/webawesome/dist/components/badge/badge.js';
+import '@awesome.me/webawesome/dist/components/split-panel/split-panel.js';
+import '@awesome.me/webawesome/dist/components/format-date/format-date.js';
+import '@awesome.me/webawesome/dist/components/card/card.js';
+import '@awesome.me/webawesome/dist/components/divider/divider.js';
 
 interface Issue {
   id: string;
@@ -29,6 +33,12 @@ interface Issue {
   status: string;
   priority: number;
   issue_type: string;
+  owner?: string;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
+  closed_at?: string;
+  close_reason?: string;
   children?: Issue[];
 }
 
@@ -48,16 +58,46 @@ export class BeadsExplorer extends LitElement {
       align-items: flex-end;
     }
     .layout {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 2rem;
+      margin-top: 1rem;
+    }
+    wa-split-panel {
+      height: 80vh;
+      --divider-width: 8px;
     }
     .panel {
       background: white;
       padding: 1.5rem;
       border-radius: var(--wa-border-radius-medium);
       box-shadow: var(--wa-shadow-x-small);
-      min-height: 400px;
+      height: 100%;
+      overflow-y: auto;
+      box-sizing: border-box;
+    }
+    .metadata-grid {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.5rem 1rem;
+      margin-bottom: 1rem;
+      font-size: var(--wa-font-size-small);
+    }
+    .metadata-label {
+      color: var(--wa-color-neutral-500);
+      font-weight: var(--wa-font-weight-semibold);
+      text-align: right;
+    }
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--wa-color-neutral-400);
+      text-align: center;
+      gap: 1rem;
+    }
+    .empty-state wa-icon {
+      font-size: 3rem;
+      color: var(--wa-color-neutral-300);
     }
     wa-tree {
       margin-top: 1rem;
@@ -300,11 +340,16 @@ export class BeadsExplorer extends LitElement {
 
       ${this.error ? html`<div style="color: red; margin-bottom: 1rem;">${this.error}</div>` : ''}
 
-      <div class="layout">
-        <div class="panel">
+      <wa-split-panel position="50" snap="50">
+        <div slot="start" class="panel">
           <h2>Issues Tree</h2>
           ${this.issues.length === 0 && !this.loading 
-            ? html`<p>No issues loaded.</p>` 
+            ? html`
+              <div class="empty-state">
+                <wa-icon name="folder-open"></wa-icon>
+                <p>Select a project and click Load</p>
+              </div>
+            ` 
             : html`
               <wa-tree @wa-selection-change="${this.handleSelect}">
                 ${this.issues.map(issue => this.renderTreeItem(issue))}
@@ -312,25 +357,56 @@ export class BeadsExplorer extends LitElement {
             `}
         </div>
 
-        <div class="panel">
-          <h2>Issue Details</h2>
+        <div slot="end" class="panel">
           ${this.detailsLoading 
-            ? html`<div class="loading"><wa-spinner></wa-spinner> Loading details...</div>` 
+            ? html`<div class="loading" style="height: 100%; justify-content: center;"><wa-spinner style="font-size: 2rem;"></wa-spinner></div>` 
             : this.selectedIssue ? html`
-            <wa-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
-              <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center;">
-                <wa-badge variant="${this.getStatusVariant(this.selectedIssue.status)}" pill>${this.selectedIssue.status}</wa-badge>
-                <wa-badge variant="${this.getPriorityVariant(this.selectedIssue.priority)}" pill>P${this.selectedIssue.priority}</wa-badge>
-                <wa-badge variant="neutral">${this.selectedIssue.issue_type}</wa-badge>
+            <h2 style="margin-top: 0;">${this.selectedIssue.title}</h2>
+            <div style="margin-bottom: 1.5rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+              <wa-badge variant="neutral" pill><wa-icon name="hashtag" style="margin-right:0.25rem"></wa-icon>${this.selectedIssue.id}</wa-badge>
+              <wa-badge variant="${this.getStatusVariant(this.selectedIssue.status)}" pill>${this.selectedIssue.status}</wa-badge>
+              <wa-badge variant="${this.getPriorityVariant(this.selectedIssue.priority)}" pill>P${this.selectedIssue.priority}</wa-badge>
+              <wa-badge variant="neutral" pill><wa-icon name="${this.getIconForType(this.selectedIssue.issue_type)}" style="margin-right:0.25rem"></wa-icon>${this.selectedIssue.issue_type}</wa-badge>
+            </div>
+            
+            <wa-card style="width: 100%; margin-bottom: 1.5rem; --padding: 1rem;">
+              <div class="metadata-grid">
+                <div class="metadata-label">Owner:</div>
+                <div>${this.selectedIssue.owner || 'Unassigned'}</div>
+                
+                <div class="metadata-label">Author:</div>
+                <div>${this.selectedIssue.created_by || 'Unknown'}</div>
+                
+                <div class="metadata-label">Created:</div>
+                <div>
+                  ${this.selectedIssue.created_at ? html`<wa-format-date date="${this.selectedIssue.created_at}" month="short" day="numeric" year="numeric" hour="numeric" minute="numeric"></wa-format-date>` : 'N/A'}
+                </div>
+                
+                ${this.selectedIssue.updated_at ? html`
+                  <div class="metadata-label">Updated:</div>
+                  <div><wa-format-date date="${this.selectedIssue.updated_at}" month="short" day="numeric" year="numeric" hour="numeric" minute="numeric"></wa-format-date></div>
+                ` : ''}
+
+                ${this.selectedIssue.closed_at ? html`
+                  <div class="metadata-label">Closed:</div>
+                  <div><wa-format-date date="${this.selectedIssue.closed_at}" month="short" day="numeric" year="numeric" hour="numeric" minute="numeric"></wa-format-date></div>
+                  <div class="metadata-label">Reason:</div>
+                  <div><wa-badge variant="neutral">${this.selectedIssue.close_reason || 'Unknown'}</wa-badge></div>
+                ` : ''}
               </div>
-              <hr />
-              <div style="white-space: pre-wrap;">${this.selectedIssue.description}</div>
-            </wa-details>
+            </wa-card>
+
+            <h3>Description</h3>
+            <div style="white-space: pre-wrap; line-height: 1.6; color: var(--wa-color-neutral-800);">${this.selectedIssue.description || html`<em style="color: var(--wa-color-neutral-400)">No description provided.</em>`}</div>
+            
           ` : html`
-            <p>Select an issue from the tree to see details.</p>
+            <div class="empty-state">
+              <wa-icon name="card-text"></wa-icon>
+              <p>Select an issue from the tree to see details</p>
+            </div>
           `}
         </div>
-      </div>
+      </wa-split-panel>
     `;
   }
 }
