@@ -1,0 +1,60 @@
+# Beads Run API
+
+A lightweight, stateless Cloud Run service that provides a read-only HTTP API wrapper around the `bd` (Beads) CLI.
+
+This service supports dynamic, path-based access to multiple beads federated projects backed by a Google Cloud Storage (GCS) bucket.
+
+## Features
+
+- **Stateless & Serverless:** Designed to run on Google Cloud Run.
+- **Dynamic Routing:** Supports multiple beads projects via `/projects/{project_id}/...` endpoints.
+- **Lazy Initialization:** Workspaces are automatically initialized and pulled from GCS on the first request.
+- **Read-Only Access:** Exposes `list` and `show` commands to retrieve issue tracking data in JSON format.
+
+## Architecture
+
+![Architecture](docs/architecture.webp)
+
+See [docs/architecture.dot](docs/architecture.dot) for the source.
+
+## Endpoints
+
+Given a `project_id` that maps to a directory in your `BASE_GCS_URI`:
+
+- `GET /projects/{project_id}/issues` - List open, in-progress, blocked, and deferred issues (hierarchical).
+- `GET /projects/{project_id}/issues/all` - List all issues, including closed (hierarchical).
+- `GET /projects/{project_id}/issues/{issue_id}` - Get details for a specific issue.
+- `POST /projects/{project_id}/sync` - Force push local changes (if any) to the remote GCS bucket. Note: The service pulls latest changes automatically on requests.
+
+## Setup & Deployment
+
+### Prerequisites
+
+- Go 1.23+
+- A Google Cloud Project
+- A GCS bucket to store your beads federation data (e.g., `gs://my-bucket/beads-remotes`)
+
+### Local Development
+
+1. Run the local build:
+   ```bash
+   make build
+   ```
+2. Start the server (ensure you have `BASE_GCS_URI` set, though it will warn and skip if not):
+   ```bash
+   BASE_GCS_URI="gs://my-bucket/beads-remotes" make run
+   ```
+
+### Deployment to Cloud Run
+
+Use the provided deployment script:
+
+```bash
+export PROJECT_ID="my-gcp-project"
+export FEDERATION_REMOTE="gs://my-bucket/beads-remotes"
+./scripts/deploy.sh
+```
+
+## Testing
+
+For local validation using Apple's `container` CLI, see [docs/manual-testing.md](docs/manual-testing.md).

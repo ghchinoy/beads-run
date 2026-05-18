@@ -1,0 +1,24 @@
+digraph Architecture {
+    rankdir=LR;
+    node [shape=box, style=rounded, fontname="Helvetica"];
+    
+    Client [label="Client / API Caller"];
+    
+    subgraph cluster_cloud_run {
+        label = "Google Cloud Run (Stateless Container)";
+        fontname="Helvetica";
+        
+        GoAPI [label="Go HTTP API\n(main.go)"];
+        BDCLI [label="Beads CLI\n(bd)"];
+        LocalFS [label="Ephemeral File System\n(/tmp/beads-workspaces/{project_id})", shape=cylinder];
+        
+        GoAPI -> BDCLI [label=" executes"];
+        BDCLI -> LocalFS [label=" reads/writes\nDolt DB"];
+    }
+    
+    GCS [label="Google Cloud Storage\n(BASE_GCS_URI)", shape=cylinder];
+    
+    Client -> GoAPI [label=" HTTP GET /projects/{id}/*"];
+    GoAPI -> BDCLI [label=" lazy init & pull\n(if missing)"];
+    BDCLI -> GCS [label=" syncs (pull/push)"];
+}

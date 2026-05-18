@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine AS builder
+FROM golang:alpine AS builder
 
 WORKDIR /app
 COPY go.mod ./
@@ -10,7 +10,7 @@ RUN go build -o beads-api main.go
 # Install beads CLI
 # This assumes the beads repo is public. If it's private or you want a specific version,
 # you can copy a pre-built linux binary instead.
-RUN go install github.com/gastownhall/beads/cmd/bd@latest
+RUN go install github.com/steveyegge/beads/cmd/bd@latest
 
 FROM alpine:latest
 
