@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -9,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"cloud.google.com/go/storage"
+	"google.golang.org/api/iterator"
 )
 
 var (
@@ -16,6 +21,77 @@ var (
 	workDir    = "/tmp/beads-workspaces"
 	mu         sync.Mutex
 )
+
+// parseGCSURI returns the bucket name and the prefix.
+// e.g., gs://my-bucket/base-folder returns "my-bucket", "base-folder/"
+func parseGCSURI(uri string) (string, string, error) {
+	if !strings.HasPrefix(uri, "gs://") {
+		return "", "", fmt.Errorf("invalid GCS URI, must start with gs://")
+	}
+	trimmed := strings.TrimPrefix(uri, "gs://")
+	parts := strings.SplitN(trimmed, "/", 2)
+	bucket := parts[0]
+	prefix := ""
+	if len(parts) > 1 {
+		prefix = parts[1]
+		if prefix != "" && !strings.HasSuffix(prefix, "/") {
+			prefix += "/"
+		}
+	}
+	return bucket, prefix, nil
+}
+
+// listProjectsHandler lists all subdirectories (projects) under the BASE_GCS_URI.
+func listProjectsHandler(w http.ResponseWriter, r *http.Request) {
+	if baseGCSURI == "" {
+		http.Error(w, "BASE_GCS_URI is not set", http.StatusInternalServerError)
+		return
+	}
+
+	bucketName, prefix, err := parseGCSURI(baseGCSURI)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Configuration error: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	ctx := context.Background()
+	client, err := storage.NewClient(ctx)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to create storage client: %v", err), http.StatusInternalServerError)
+		return
+	}
+	defer client.Close()
+
+	var projects []string
+	it := client.Bucket(bucketName).Objects(ctx, &storage.Query{
+		Prefix:    prefix,
+		Delimiter: "/",
+	})
+
+	for {
+		attrs, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to list GCS bucket: %v", err), http.StatusInternalServerError)
+			return
+		}
+		if attrs.Prefix != "" {
+			// Extract just the project name from the prefix
+			projName := strings.TrimPrefix(attrs.Prefix, prefix)
+			projName = strings.TrimSuffix(projName, "/")
+			if projName != "" {
+				projects = append(projects, projName)
+			}
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{"projects": projects}); err != nil {
+		log.Printf("Failed to encode projects response: %v", err)
+	}
+}
 
 // ensureWorkspace initializes the local dolt db for a given project if it doesn't exist
 func ensureWorkspace(projectID string) (string, error) {
@@ -177,6 +253,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	
+	mux.HandleFunc("GET /projects", listProjectsHandler)
 	mux.HandleFunc("GET /projects/{project_id}/issues", listIssuesHandler)
 	mux.HandleFunc("GET /projects/{project_id}/issues/all", listAllIssuesHandler)
 	mux.HandleFunc("GET /projects/{project_id}/issues/{issue_id}", getIssueHandler)

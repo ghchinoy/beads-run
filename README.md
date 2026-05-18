@@ -19,6 +19,8 @@ See [docs/architecture.dot](docs/architecture.dot) for the source.
 
 ## Endpoints
 
+- `GET /projects` - List all projects found dynamically within the `BASE_GCS_URI` bucket.
+
 Given a `project_id` that maps to a directory in your `BASE_GCS_URI`:
 
 - `GET /projects/{project_id}/issues` - List open, in-progress, blocked, and deferred issues (hierarchical).
