@@ -128,7 +128,8 @@ export class BeadsExplorer extends LitElement {
       if (!response.ok) {
         throw new Error(`Error ${response.status}: ${await response.text()}`);
       }
-      this.issues = await response.json();
+      const flatData = await response.json();
+      this.issues = this.buildTree(flatData);
     } catch (e: any) {
       this.error = e.message || 'Failed to fetch issues';
     } finally {
@@ -136,9 +137,36 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
+  private buildTree(flatIssues: any[]): Issue[] {
+    const issueMap = new Map<string, Issue>();
+    const roots: Issue[] = [];
+
+    flatIssues.forEach(issue => {
+      issueMap.set(issue.id, { ...issue, children: [] });
+    });
+
+    issueMap.forEach(issue => {
+      const parentId = (issue as any).parent;
+      if (parentId && issueMap.has(parentId)) {
+        issueMap.get(parentId)!.children!.push(issue);
+      } else {
+        roots.push(issue);
+      }
+    });
+
+    return roots;
+  }
+
   private async handleSelect(e: CustomEvent) {
-    const item = e.detail.item;
-    // Assuming value is the issue ID
+    const selection = e.detail.selection;
+    if (!selection || !selection.length) {
+      this.selectedIssue = null;
+      return;
+    }
+
+    const item = selection[0];
+    if (!item) return;
+
     const issueId = item.value;
     if (!issueId) return;
 
