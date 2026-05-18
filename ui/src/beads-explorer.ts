@@ -1,24 +1,8 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { setBasePath } from '@shoelace-style/shoelace/dist/utilities/base-path.js';
+import { setBasePath } from '@awesome.me/webawesome/dist/utilities/base-path.js';
 
-setBasePath('https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.19.1/cdn/');
-
-import '@shoelace-style/shoelace/dist/components/tree/tree.js';
-import '@shoelace-style/shoelace/dist/components/tree-item/tree-item.js';
-import '@shoelace-style/shoelace/dist/components/input/input.js';
-import '@shoelace-style/shoelace/dist/components/select/select.js';
-import '@shoelace-style/shoelace/dist/components/option/option.js';
-import '@shoelace-style/shoelace/dist/components/button/button.js';
-import '@shoelace-style/shoelace/dist/components/details/details.js';
-import '@shoelace-style/shoelace/dist/components/spinner/spinner.js';
-import '@shoelace-style/shoelace/dist/components/switch/switch.js';
-import '@shoelace-style/shoelace/dist/components/icon/icon.js';
-import '@shoelace-style/shoelace/dist/components/icon-button/icon-button.js';
-import '@shoelace-style/shoelace/dist/components/dropdown/dropdown.js';
-import '@shoelace-style/shoelace/dist/components/menu/menu.js';
-import '@shoelace-style/shoelace/dist/components/menu-item/menu-item.js';
-import '@shoelace-style/shoelace/dist/components/badge/badge.js';
+setBasePath('https://unpkg.com/@awesome.me/webawesome/dist/');
 
 interface Issue {
   id: string;
@@ -53,23 +37,23 @@ export class BeadsExplorer extends LitElement {
     .panel {
       background: white;
       padding: 1.5rem;
-      border-radius: var(--sl-border-radius-medium);
-      box-shadow: var(--sl-shadow-x-small);
+      border-radius: var(--wa-border-radius-medium);
+      box-shadow: var(--wa-shadow-x-small);
       min-height: 400px;
     }
-    sl-tree {
+    wa-tree {
       margin-top: 1rem;
     }
-    .status-open { color: var(--sl-color-success-600); }
-    .status-in_progress { color: var(--sl-color-primary-600); }
-    .status-blocked { color: var(--sl-color-danger-600); }
-    .status-closed { color: var(--sl-color-neutral-500); }
+    .status-open { color: var(--wa-color-success-600); }
+    .status-in_progress { color: var(--wa-color-primary-600); }
+    .status-blocked { color: var(--wa-color-danger-600); }
+    .status-closed { color: var(--wa-color-neutral-500); }
     
     .loading {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      color: var(--sl-color-neutral-500);
+      color: var(--wa-color-neutral-500);
     }
   `;
 
@@ -179,7 +163,7 @@ export class BeadsExplorer extends LitElement {
     const item = selection[0] as HTMLElement;
     if (!item) return;
 
-    // Shoelace sl-tree-item might not expose 'value' as a property in all versions, safe fallback to attribute
+    // Shoelace wa-tree-item might not expose 'value' as a property in all versions, safe fallback to attribute
     const issueId = (item as any).value || item.getAttribute('value');
     if (!issueId) return;
 
@@ -222,14 +206,14 @@ export class BeadsExplorer extends LitElement {
 
   private renderTreeItem(issue: Issue): any {
     return html`
-      <sl-tree-item value="${issue.id}">
+      <wa-tree-item value="${issue.id}">
         <strong>${issue.id}</strong>: ${issue.title} 
-        <sl-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</sl-badge>
-        <sl-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</sl-badge>
+        <wa-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</wa-badge>
+        <wa-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</wa-badge>
         ${issue.children && issue.children.length > 0
           ? issue.children.map(child => this.renderTreeItem(child))
           : ''}
-      </sl-tree-item>
+      </wa-tree-item>
     `;
   }
 
@@ -250,37 +234,37 @@ export class BeadsExplorer extends LitElement {
   render() {
     return html`
       <div class="header">
-        <sl-select
+        <wa-select
           label="Project ID"
           placeholder="Select a project"
           .value="${this.projectId}"
-          @sl-change="${this.handleProjectChange}"
+          @wa-change="${this.handleProjectChange}"
           style="min-width: 250px;"
         >
-          ${this.availableProjects.map(p => html`<sl-option value="${p}">${p}</sl-option>`)}
-        </sl-select>
-        <sl-button variant="primary" @click="${() => this.fetchIssues()}" ?loading="${this.loading}">
+          ${this.availableProjects.map(p => html`<wa-option value="${p}">${p}</wa-option>`)}
+        </wa-select>
+        <wa-button variant="primary" @click="${() => this.fetchIssues()}" ?loading="${this.loading}">
           Load
-        </sl-button>
-        <sl-switch
+        </wa-button>
+        <wa-switch
           ?checked="${this.showAll}"
-          @sl-change="${(e: any) => {
+          @wa-change="${(e: any) => {
             this.showAll = e.target.checked;
             this.fetchIssues();
           }}"
         >
           Show All
-        </sl-switch>
-        <sl-dropdown>
-          <sl-icon-button slot="trigger" name="gear" label="Settings"></sl-icon-button>
-          <sl-menu @sl-select="${this.handleCadenceChange}">
-            <sl-menu-item value="5000" type="checkbox" ?checked="${this.refreshCadence === 5000}">5 seconds</sl-menu-item>
-            <sl-menu-item value="10000" type="checkbox" ?checked="${this.refreshCadence === 10000}">10 seconds</sl-menu-item>
-            <sl-menu-item value="30000" type="checkbox" ?checked="${this.refreshCadence === 30000}">30 seconds</sl-menu-item>
-            <sl-menu-item value="60000" type="checkbox" ?checked="${this.refreshCadence === 60000}">60 seconds</sl-menu-item>
-            <sl-menu-item value="0" type="checkbox" ?checked="${this.refreshCadence === 0}">Off</sl-menu-item>
-          </sl-menu>
-        </sl-dropdown>
+        </wa-switch>
+        <wa-dropdown>
+          <wa-icon-button slot="trigger" name="gear" label="Settings"></wa-icon-button>
+          <wa-menu @wa-select="${this.handleCadenceChange}">
+            <wa-menu-item value="5000" type="checkbox" ?checked="${this.refreshCadence === 5000}">5 seconds</wa-menu-item>
+            <wa-menu-item value="10000" type="checkbox" ?checked="${this.refreshCadence === 10000}">10 seconds</wa-menu-item>
+            <wa-menu-item value="30000" type="checkbox" ?checked="${this.refreshCadence === 30000}">30 seconds</wa-menu-item>
+            <wa-menu-item value="60000" type="checkbox" ?checked="${this.refreshCadence === 60000}">60 seconds</wa-menu-item>
+            <wa-menu-item value="0" type="checkbox" ?checked="${this.refreshCadence === 0}">Off</wa-menu-item>
+          </wa-menu>
+        </wa-dropdown>
       </div>
 
       ${this.error ? html`<div style="color: red; margin-bottom: 1rem;">${this.error}</div>` : ''}
@@ -291,26 +275,26 @@ export class BeadsExplorer extends LitElement {
           ${this.issues.length === 0 && !this.loading 
             ? html`<p>No issues loaded.</p>` 
             : html`
-              <sl-tree @sl-selection-change="${this.handleSelect}">
+              <wa-tree @wa-selection-change="${this.handleSelect}">
                 ${this.issues.map(issue => this.renderTreeItem(issue))}
-              </sl-tree>
+              </wa-tree>
             `}
         </div>
 
         <div class="panel">
           <h2>Issue Details</h2>
           ${this.detailsLoading 
-            ? html`<div class="loading"><sl-spinner></sl-spinner> Loading details...</div>` 
+            ? html`<div class="loading"><wa-spinner></wa-spinner> Loading details...</div>` 
             : this.selectedIssue ? html`
-            <sl-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
+            <wa-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
               <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center;">
-                <sl-badge variant="${this.getStatusVariant(this.selectedIssue.status)}" pill>${this.selectedIssue.status}</sl-badge>
-                <sl-badge variant="${this.getPriorityVariant(this.selectedIssue.priority)}" pill>P${this.selectedIssue.priority}</sl-badge>
-                <sl-badge variant="neutral">${this.selectedIssue.issue_type}</sl-badge>
+                <wa-badge variant="${this.getStatusVariant(this.selectedIssue.status)}" pill>${this.selectedIssue.status}</wa-badge>
+                <wa-badge variant="${this.getPriorityVariant(this.selectedIssue.priority)}" pill>P${this.selectedIssue.priority}</wa-badge>
+                <wa-badge variant="neutral">${this.selectedIssue.issue_type}</wa-badge>
               </div>
               <hr />
               <div style="white-space: pre-wrap;">${this.selectedIssue.description}</div>
-            </sl-details>
+            </wa-details>
           ` : html`
             <p>Select an issue from the tree to see details.</p>
           `}
