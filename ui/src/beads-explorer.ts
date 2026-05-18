@@ -72,6 +72,7 @@ export class BeadsExplorer extends LitElement {
   @state() private selectedIssue: Issue | null = null;
   @state() private loading = false;
   @state() private error = '';
+  @state() private showAll = false;
   
   private refreshInterval: number | null = null;
 
@@ -120,7 +121,10 @@ export class BeadsExplorer extends LitElement {
     this.error = '';
 
     try {
-      const response = await fetch(`/api/projects/${this.projectId}/issues/all`);
+      const endpoint = this.showAll 
+        ? `/api/projects/${this.projectId}/issues/all`
+        : `/api/projects/${this.projectId}/issues`;
+      const response = await fetch(endpoint);
       if (!response.ok) {
         throw new Error(`Error ${response.status}: ${await response.text()}`);
       }
@@ -185,6 +189,15 @@ export class BeadsExplorer extends LitElement {
         <sl-button variant="primary" @click="${() => this.fetchIssues()}" ?loading="${this.loading}">
           Load
         </sl-button>
+        <sl-switch
+          ?checked="${this.showAll}"
+          @sl-change="${(e: any) => {
+            this.showAll = e.target.checked;
+            this.fetchIssues();
+          }}"
+        >
+          Show All
+        </sl-switch>
       </div>
 
       ${this.error ? html`<div style="color: red; margin-bottom: 1rem;">${this.error}</div>` : ''}
