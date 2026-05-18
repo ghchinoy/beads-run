@@ -61,6 +61,7 @@ export class BeadsExplorer extends LitElement {
   `;
 
   @property({ type: String }) projectId = '';
+  @state() private availableProjects: string[] = [];
   @state() private issues: Issue[] = [];
   @state() private selectedIssue: Issue | null = null;
   @state() private loading = false;
@@ -68,9 +69,24 @@ export class BeadsExplorer extends LitElement {
   
   private refreshInterval: number | null = null;
 
-  connectedCallback() {
+  async connectedCallback() {
     super.connectedCallback();
+    await this.fetchProjects();
     this.startAutoRefresh();
+  }
+
+  private async fetchProjects() {
+    try {
+      const response = await fetch('/api/projects');
+      if (response.ok) {
+        const data = await response.json();
+        this.availableProjects = data.projects || [];
+      } else {
+        console.error("Failed to fetch projects");
+      }
+    } catch (e) {
+      console.error("Error fetching projects", e);
+    }
   }
 
   disconnectedCallback() {
@@ -140,15 +156,26 @@ export class BeadsExplorer extends LitElement {
     `;
   }
 
+  private handleProjectChange(e: CustomEvent) {
+    const select = e.target as any;
+    this.projectId = select.value;
+    if (this.projectId) {
+      this.fetchIssues();
+    }
+  }
+
   render() {
     return html`
       <div class="header">
-        <sl-input 
-          label="Project ID" 
-          placeholder="e.g. abra-go" 
+        <sl-select
+          label="Project ID"
+          placeholder="Select a project"
           .value="${this.projectId}"
-          @input="${(e: any) => this.projectId = e.target.value}"
-        ></sl-input>
+          @sl-change="${this.handleProjectChange}"
+          style="min-width: 250px;"
+        >
+          ${this.availableProjects.map(p => html`<sl-option value="${p}">${p}</sl-option>`)}
+        </sl-select>
         <sl-button variant="primary" @click="${() => this.fetchIssues()}" ?loading="${this.loading}">
           Load
         </sl-button>
