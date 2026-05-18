@@ -43,7 +43,7 @@ In a separate terminal, trigger the initialization of a project:
 **Test dynamic project creation (empty project):**
 
 ```bash
-curl -s http://localhost:8080/projects/test-project-native/issues | jq
+curl -s http://localhost:8080/api/projects/test-project-native/issues | jq
 ```
 
 *Note: The API will create `/tmp/beads-workspaces/test-project-native`, run `bd init --skip-agents --non-interactive`, and then run `bd list` to return the current issues.*
@@ -51,8 +51,16 @@ curl -s http://localhost:8080/projects/test-project-native/issues | jq
 **Test specific issue retrieval:**
 
 ```bash
-curl -s http://localhost:8080/projects/test-project-native/issues/bd-1 | jq
+curl -s http://localhost:8080/api/projects/test-project-native/issues/bd-1 | jq
 ```
+
+**Test the UI Explorer:**
+
+Open a web browser and navigate to:
+```
+http://localhost:8080/
+```
+This will load the static Web UI.
 
 ### 3. Cleanup
 

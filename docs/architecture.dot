@@ -18,8 +18,9 @@ digraph Architecture {
     
     GCS [label="Google Cloud Storage\n(BASE_GCS_URI)", shape=cylinder];
     
-    Client -> GoAPI [label=" HTTP GET /projects/{id}/*"];
+    Client -> GoAPI [label=" HTTP GET /\n(serves UI)"];
+    Client -> GoAPI [label=" HTTP GET /api/projects/{id}/*"];
     GoAPI -> BDCLI [label=" lazy init & pull\n(if missing)"];
     BDCLI -> GCS [label=" syncs (pull/push)"];
-    GoAPI -> GCS [label=" lists directories\nvia Go SDK\n(GET /projects)"];
+    GoAPI -> GCS [label=" lists directories\nvia Go SDK\n(GET /api/projects)"];
 }

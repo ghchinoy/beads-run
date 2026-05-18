@@ -59,7 +59,7 @@ With the container running, you can use `curl` or any HTTP client to test the en
 **Test dynamic project creation (empty project):**
 
 ```bash
-curl -s http://localhost:8080/projects/test-project-1/issues | jq
+curl -s http://localhost:8080/api/projects/test-project-1/issues | jq
 ```
 
 *Note: Since you haven't provided a valid `BASE_GCS_URI` with an existing dolt repository, the endpoint will initialize an empty database and return an empty JSON array `[]`.*
@@ -67,8 +67,16 @@ curl -s http://localhost:8080/projects/test-project-1/issues | jq
 **Test specific issue retrieval (will likely be empty or fail if issue doesn't exist):**
 
 ```bash
-curl -s http://localhost:8080/projects/test-project-1/issues/bd-1 | jq
+curl -s http://localhost:8080/api/projects/test-project-1/issues/bd-1 | jq
 ```
+
+**Test the UI Explorer:**
+
+Open a web browser and navigate to:
+```
+http://localhost:8080/
+```
+This will load the Lit+Shoelace web application.
 
 ### 5. Cleanup
 
