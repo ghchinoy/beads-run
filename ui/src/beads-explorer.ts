@@ -18,6 +18,7 @@ import '@shoelace-style/shoelace/dist/components/icon-button/icon-button.js';
 import '@shoelace-style/shoelace/dist/components/dropdown/dropdown.js';
 import '@shoelace-style/shoelace/dist/components/menu/menu.js';
 import '@shoelace-style/shoelace/dist/components/menu-item/menu-item.js';
+import '@shoelace-style/shoelace/dist/components/badge/badge.js';
 
 interface Issue {
   id: string;
@@ -197,11 +198,34 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
+  private getStatusVariant(status: string): string {
+    switch(status) {
+      case 'open': return 'success';
+      case 'in_progress': return 'primary';
+      case 'blocked': return 'danger';
+      case 'deferred': return 'warning';
+      case 'closed': return 'neutral';
+      default: return 'neutral';
+    }
+  }
+
+  private getPriorityVariant(priority: number): string {
+    switch(priority) {
+      case 0: return 'danger';
+      case 1: return 'warning';
+      case 2: return 'primary';
+      case 3:
+      case 4: return 'neutral';
+      default: return 'neutral';
+    }
+  }
+
   private renderTreeItem(issue: Issue): any {
     return html`
       <sl-tree-item value="${issue.id}">
         <strong>${issue.id}</strong>: ${issue.title} 
-        <span class="status-${issue.status}">(${issue.status})</span>
+        <sl-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</sl-badge>
+        <sl-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</sl-badge>
         ${issue.children && issue.children.length > 0
           ? issue.children.map(child => this.renderTreeItem(child))
           : ''}
@@ -279,9 +303,11 @@ export class BeadsExplorer extends LitElement {
             ? html`<div class="loading"><sl-spinner></sl-spinner> Loading details...</div>` 
             : this.selectedIssue ? html`
             <sl-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
-              <p><strong>Status:</strong> ${this.selectedIssue.status}</p>
-              <p><strong>Priority:</strong> ${this.selectedIssue.priority}</p>
-              <p><strong>Type:</strong> ${this.selectedIssue.issue_type}</p>
+              <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center;">
+                <sl-badge variant="${this.getStatusVariant(this.selectedIssue.status)}" pill>${this.selectedIssue.status}</sl-badge>
+                <sl-badge variant="${this.getPriorityVariant(this.selectedIssue.priority)}" pill>P${this.selectedIssue.priority}</sl-badge>
+                <sl-badge variant="neutral">${this.selectedIssue.issue_type}</sl-badge>
+              </div>
               <hr />
               <div style="white-space: pre-wrap;">${this.selectedIssue.description}</div>
             </sl-details>
