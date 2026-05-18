@@ -266,7 +266,7 @@ export class BeadsExplorer extends LitElement {
         </wa-button>
         <wa-switch
           ?checked="${this.showAll}"
-          @wa-change="${(e: any) => {
+          @change="${(e: any) => {
             this.showAll = e.target.checked;
             this.fetchIssues();
           }}"
