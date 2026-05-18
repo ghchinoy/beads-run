@@ -28,15 +28,11 @@ COPY --from=builder /app/beads-api .
 # Copy the beads binary
 COPY --from=builder /go/bin/bd /usr/local/bin/bd
 
-# Copy and set up the startup script
-COPY start.sh .
-RUN chmod +x start.sh
-
 # Environment variables
 ENV PORT=8080
 # Set this when deploying to Cloud Run
-# ENV FEDERATION_REMOTE="gs://your-bucket-name/project-folder"
+# ENV BASE_GCS_URI="gs://your-bucket-name/base-folder"
 
 EXPOSE 8080
 
-CMD ["./start.sh"]
+CMD ["./beads-api"]
