@@ -67,7 +67,7 @@ export class BeadsExplorer extends LitElement {
     .panel {
       background: white;
       padding: 1.5rem;
-      border-radius: var(--wa-border-radius-medium);
+      border-radius: var(--wa-border-radius-m);
       box-shadow: var(--wa-shadow-x-small);
       height: 100%;
       overflow-y: auto;
@@ -78,7 +78,7 @@ export class BeadsExplorer extends LitElement {
       grid-template-columns: max-content 1fr;
       gap: 0.5rem 1rem;
       margin-bottom: 1rem;
-      font-size: var(--wa-font-size-small);
+      font-size: var(--wa-font-size-s);
     }
     .metadata-label {
       color: var(--wa-color-neutral-500);
