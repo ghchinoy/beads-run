@@ -1,61 +1,42 @@
 #!/bin/bash
-# Validate local API using the Apple container CLI
-#
-# Usage:
-#   ./scripts/validate_local.sh
-
+# Validate Beads Run locally using Apple 'container' CLI
 set -e
 
+# Always run from the project root
+cd "$(dirname "$0")/.."
+
 echo "====================================================="
-echo " Validating Local Beads API using 'container' CLI"
+echo " Validating Beads Run using Apple Container CLI"
 echo "====================================================="
 
-echo "1. Ensuring container system service is running..."
-container system start || true
+echo "1. Building the container image..."
+# Ensure the container service is started
+container system start
 
-echo "2. Building the image..."
-# Note: container CLI might have a bug fetching golang:alpine directly. If you hit
-# "Fatal error: Negative count not allowed", consider using golang:1.24-alpine
+# Build the image
 container build -t beads-run:local .
 
-export BASE_GCS_URI=${BASE_GCS_URI:-"gs://genai-blackbelt-fishfooding-ghchinoy-beads"}
+echo "2. Starting the container..."
+# Run the container in the background, mapping port 8080 and providing a dummy GCS URI
+CONTAINER_ID=$(container run -d -p 8080:8080 -e BASE_GCS_URI="gs://example-bucket/beads" beads-run:local)
 
-echo "3. Starting the container..."
-# Stop and remove any existing container first
-container stop beads-api 2>/dev/null || true
-container rm -f beads-api 2>/dev/null || true
-
-# Determine ADC path for mounting
-ADC_PATH="$HOME/.config/gcloud/application_default_credentials.json"
-if [ ! -f "$ADC_PATH" ]; then
-    echo "Warning: Application Default Credentials not found at $ADC_PATH"
-    echo "GCS authentication might fail. Run 'gcloud auth application-default login' if needed."
-fi
-
-container run -d -p 8080:8080 -e BASE_GCS_URI="$BASE_GCS_URI" -e GOOGLE_APPLICATION_CREDENTIALS="/tmp/adc.json" -v "$ADC_PATH:/tmp/adc.json:ro" --name beads-api beads-run:local
-echo "Container started."
-
-echo "4. Waiting for service to come up..."
+echo "Container started with ID: $CONTAINER_ID"
+echo "Waiting 5 seconds for the server to spin up..."
 sleep 5
 
-echo "5. Finding a remote project to test..."
-TEST_PROJECT=$(gcloud storage ls "$BASE_GCS_URI" | head -n 1 | awk -F/ '{print $(NF-1)}')
-if [ -z "$TEST_PROJECT" ]; then
-    echo "No existing project found in $BASE_GCS_URI. Using fallback 'validation-test-run'"
-    TEST_PROJECT="validation-test-run"
-else
-    echo "Found remote project: $TEST_PROJECT"
-fi
+echo "3. Validating the API with cURL..."
+# Test 1: Fetching all projects (should be empty or return an error if bucket doesn't exist, but tests routing)
+echo "-> Testing /api/projects"
+curl -s -D - http://localhost:8080/api/projects | head -n 5
 
-echo "6. Testing endpoints..."
-echo "-> Testing project issues list (will dynamically create workspace for $TEST_PROJECT inside container)"
-curl -s http://localhost:8080/projects/$TEST_PROJECT/issues | grep -v 'project_id' || echo "Response received"
+echo ""
+# Test 2: Fetching issues for a specific project
+echo "-> Testing /api/projects/test-project/issues"
+curl -s -D - http://localhost:8080/api/projects/test-project/issues | head -n 5
 
-echo "-> Testing specific issue show (which doesn't exist yet, should return error or empty)"
-curl -s http://localhost:8080/projects/$TEST_PROJECT/issues/some-id || echo "Response received"
-
-echo "7. Cleaning up..."
-container stop beads-api
-container rm beads-api
+echo ""
+echo "4. Stopping the container..."
+container stop "$CONTAINER_ID"
+container rm "$CONTAINER_ID"
 
 echo "Validation complete!"
