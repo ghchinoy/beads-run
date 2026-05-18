@@ -227,10 +227,10 @@ export class BeadsExplorer extends LitElement {
   private getIconForType(issueType: string): string {
     switch(issueType.toLowerCase()) {
       case 'bug': return 'bug';
-      case 'epic': return 'layers';
-      case 'task': return 'check2-square';
+      case 'epic': return 'layer-group';
+      case 'task': return 'square-check';
       case 'chore': return 'wrench';
-      default: return 'record-circle';
+      default: return 'circle-dot';
     }
   }
 
