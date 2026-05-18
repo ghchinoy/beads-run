@@ -1,0 +1,188 @@
+import { LitElement, html, css } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import '@shoelace-style/shoelace/dist/components/tree/tree.js';
+import '@shoelace-style/shoelace/dist/components/tree-item/tree-item.js';
+import '@shoelace-style/shoelace/dist/components/input/input.js';
+import '@shoelace-style/shoelace/dist/components/button/button.js';
+import '@shoelace-style/shoelace/dist/components/details/details.js';
+import '@shoelace-style/shoelace/dist/components/spinner/spinner.js';
+
+interface Issue {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: number;
+  issue_type: string;
+  children?: Issue[];
+}
+
+@customElement('beads-explorer')
+export class BeadsExplorer extends LitElement {
+  static styles = css`
+    :host {
+      display: block;
+      padding: 2rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .header {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 2rem;
+      align-items: flex-end;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2rem;
+    }
+    .panel {
+      background: white;
+      padding: 1.5rem;
+      border-radius: var(--sl-border-radius-medium);
+      box-shadow: var(--sl-shadow-x-small);
+      min-height: 400px;
+    }
+    sl-tree {
+      margin-top: 1rem;
+    }
+    .status-open { color: var(--sl-color-success-600); }
+    .status-in_progress { color: var(--sl-color-primary-600); }
+    .status-blocked { color: var(--sl-color-danger-600); }
+    .status-closed { color: var(--sl-color-neutral-500); }
+    
+    .loading {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--sl-color-neutral-500);
+    }
+  `;
+
+  @property({ type: String }) projectId = '';
+  @state() private issues: Issue[] = [];
+  @state() private selectedIssue: Issue | null = null;
+  @state() private loading = false;
+  @state() private error = '';
+  
+  private refreshInterval: number | null = null;
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.startAutoRefresh();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.stopAutoRefresh();
+  }
+
+  private startAutoRefresh() {
+    this.refreshInterval = window.setInterval(() => {
+      if (this.projectId && !this.loading) {
+        this.fetchIssues(true);
+      }
+    }, 10000) as unknown as number; // 10s
+  }
+
+  private stopAutoRefresh() {
+    if (this.refreshInterval) {
+      clearInterval(this.refreshInterval);
+    }
+  }
+
+  private async fetchIssues(silent = false) {
+    if (!this.projectId) return;
+    if (!silent) this.loading = true;
+    this.error = '';
+
+    try {
+      const response = await fetch(`/api/projects/${this.projectId}/issues/all`);
+      if (!response.ok) {
+        throw new Error(`Error ${response.status}: ${await response.text()}`);
+      }
+      this.issues = await response.json();
+    } catch (e: any) {
+      this.error = e.message || 'Failed to fetch issues';
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async handleSelect(e: CustomEvent) {
+    const item = e.detail.item;
+    // Assuming value is the issue ID
+    const issueId = item.value;
+    if (!issueId) return;
+
+    try {
+      const response = await fetch(`/api/projects/${this.projectId}/issues/${issueId}`);
+      if (response.ok) {
+        const data = await response.json();
+        // bd show returns an array of matching issues
+        this.selectedIssue = data.length ? data[0] : null;
+      }
+    } catch (e) {
+      console.error("Failed to load issue details", e);
+    }
+  }
+
+  private renderTreeItem(issue: Issue): any {
+    return html`
+      <sl-tree-item value="${issue.id}">
+        <strong>${issue.id}</strong>: ${issue.title} 
+        <span class="status-${issue.status}">(${issue.status})</span>
+        ${issue.children && issue.children.length > 0
+          ? issue.children.map(child => this.renderTreeItem(child))
+          : ''}
+      </sl-tree-item>
+    `;
+  }
+
+  render() {
+    return html`
+      <div class="header">
+        <sl-input 
+          label="Project ID" 
+          placeholder="e.g. abra-go" 
+          .value="${this.projectId}"
+          @input="${(e: any) => this.projectId = e.target.value}"
+        ></sl-input>
+        <sl-button variant="primary" @click="${() => this.fetchIssues()}" ?loading="${this.loading}">
+          Load
+        </sl-button>
+      </div>
+
+      ${this.error ? html`<div style="color: red; margin-bottom: 1rem;">${this.error}</div>` : ''}
+
+      <div class="layout">
+        <div class="panel">
+          <h2>Issues Tree</h2>
+          ${this.issues.length === 0 && !this.loading 
+            ? html`<p>No issues loaded.</p>` 
+            : html`
+              <sl-tree @sl-selection-change="${this.handleSelect}">
+                ${this.issues.map(issue => this.renderTreeItem(issue))}
+              </sl-tree>
+            `}
+        </div>
+
+        <div class="panel">
+          <h2>Issue Details</h2>
+          ${this.selectedIssue ? html`
+            <sl-details summary="${this.selectedIssue.id}: ${this.selectedIssue.title}" open>
+              <p><strong>Status:</strong> ${this.selectedIssue.status}</p>
+              <p><strong>Priority:</strong> ${this.selectedIssue.priority}</p>
+              <p><strong>Type:</strong> ${this.selectedIssue.issue_type}</p>
+              <hr />
+              <div style="white-space: pre-wrap;">${this.selectedIssue.description}</div>
+            </sl-details>
+          ` : html`
+            <p>Select an issue from the tree to see details.</p>
+          `}
+        </div>
+      </div>
+    `;
+  }
+}

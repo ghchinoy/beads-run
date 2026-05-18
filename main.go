@@ -241,11 +241,15 @@ func main() {
 
 	mux := http.NewServeMux()
 	
-	mux.HandleFunc("GET /projects", listProjectsHandler)
-	mux.HandleFunc("GET /projects/{project_id}/issues", listIssuesHandler)
-	mux.HandleFunc("GET /projects/{project_id}/issues/all", listAllIssuesHandler)
-	mux.HandleFunc("GET /projects/{project_id}/issues/{issue_id}", getIssueHandler)
-	mux.HandleFunc("POST /projects/{project_id}/sync", syncHandler)
+	mux.HandleFunc("GET /api/projects", listProjectsHandler)
+	mux.HandleFunc("GET /api/projects/{project_id}/issues", listIssuesHandler)
+	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", listAllIssuesHandler)
+	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", getIssueHandler)
+	mux.HandleFunc("POST /api/projects/{project_id}/sync", syncHandler)
+
+	// Serve static UI files
+	fs := http.FileServer(http.Dir("ui/dist"))
+	mux.Handle("/", fs)
 
 	port := os.Getenv("PORT")
 	if port == "" {
