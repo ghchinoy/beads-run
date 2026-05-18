@@ -401,7 +401,7 @@ export class BeadsExplorer extends LitElement {
             
           ` : html`
             <div class="empty-state">
-              <wa-icon name="card-text"></wa-icon>
+              <wa-icon name="file-lines"></wa-icon>
               <p>Select an issue from the tree to see details</p>
             </div>
           `}
