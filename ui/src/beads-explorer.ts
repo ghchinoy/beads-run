@@ -1,8 +1,26 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { setBasePath } from '@awesome.me/webawesome/dist/utilities/base-path.js';
 
+// Web Awesome CSS
+import '@awesome.me/webawesome/dist/styles/themes/default.css';
+
+// Set base path for lazy-loaded assets (SVGs, etc)
+import { setBasePath } from '@awesome.me/webawesome/dist/utilities/base-path.js';
 setBasePath('https://unpkg.com/@awesome.me/webawesome/dist/');
+
+// Web Awesome Components
+import '@awesome.me/webawesome/dist/components/tree/tree.js';
+import '@awesome.me/webawesome/dist/components/tree-item/tree-item.js';
+import '@awesome.me/webawesome/dist/components/select/select.js';
+import '@awesome.me/webawesome/dist/components/option/option.js';
+import '@awesome.me/webawesome/dist/components/button/button.js';
+import '@awesome.me/webawesome/dist/components/switch/switch.js';
+import '@awesome.me/webawesome/dist/components/icon/icon.js';
+import '@awesome.me/webawesome/dist/components/dropdown/dropdown.js';
+import '@awesome.me/webawesome/dist/components/dropdown-item/dropdown-item.js';
+import '@awesome.me/webawesome/dist/components/spinner/spinner.js';
+import '@awesome.me/webawesome/dist/components/details/details.js';
+import '@awesome.me/webawesome/dist/components/badge/badge.js';
 
 interface Issue {
   id: string;
@@ -255,15 +273,16 @@ export class BeadsExplorer extends LitElement {
         >
           Show All
         </wa-switch>
-        <wa-dropdown>
-          <wa-icon-button slot="trigger" name="gear" label="Settings"></wa-icon-button>
-          <wa-menu @wa-select="${this.handleCadenceChange}">
-            <wa-menu-item value="5000" type="checkbox" ?checked="${this.refreshCadence === 5000}">5 seconds</wa-menu-item>
-            <wa-menu-item value="10000" type="checkbox" ?checked="${this.refreshCadence === 10000}">10 seconds</wa-menu-item>
-            <wa-menu-item value="30000" type="checkbox" ?checked="${this.refreshCadence === 30000}">30 seconds</wa-menu-item>
-            <wa-menu-item value="60000" type="checkbox" ?checked="${this.refreshCadence === 60000}">60 seconds</wa-menu-item>
-            <wa-menu-item value="0" type="checkbox" ?checked="${this.refreshCadence === 0}">Off</wa-menu-item>
-          </wa-menu>
+        <wa-dropdown @wa-select="${this.handleCadenceChange}">
+          <wa-button slot="trigger" variant="text">
+            <wa-icon name="gear"></wa-icon>
+            Settings
+          </wa-button>
+          <wa-dropdown-item value="5000" type="checkbox" ?checked="${this.refreshCadence === 5000}">5 seconds</wa-dropdown-item>
+          <wa-dropdown-item value="10000" type="checkbox" ?checked="${this.refreshCadence === 10000}">10 seconds</wa-dropdown-item>
+          <wa-dropdown-item value="30000" type="checkbox" ?checked="${this.refreshCadence === 30000}">30 seconds</wa-dropdown-item>
+          <wa-dropdown-item value="60000" type="checkbox" ?checked="${this.refreshCadence === 60000}">60 seconds</wa-dropdown-item>
+          <wa-dropdown-item value="0" type="checkbox" ?checked="${this.refreshCadence === 0}">Off</wa-dropdown-item>
         </wa-dropdown>
       </div>
 
