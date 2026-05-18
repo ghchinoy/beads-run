@@ -224,10 +224,21 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
+  private getIconForType(issueType: string): string {
+    switch(issueType.toLowerCase()) {
+      case 'bug': return 'bug';
+      case 'epic': return 'layers';
+      case 'task': return 'check2-square';
+      case 'chore': return 'wrench';
+      default: return 'record-circle';
+    }
+  }
+
   private renderTreeItem(issue: Issue): any {
     return html`
       <wa-tree-item value="${issue.id}">
-        <strong>${issue.id}</strong>: ${issue.title} 
+        <wa-icon name="${this.getIconForType(issue.issue_type)}" style="margin-right: 0.25rem; color: var(--wa-color-neutral-600);"></wa-icon>
+        <strong>${issue.id}</strong>: ${issue.title}
         <wa-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</wa-badge>
         <wa-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</wa-badge>
         ${issue.children && issue.children.length > 0
@@ -236,7 +247,6 @@ export class BeadsExplorer extends LitElement {
       </wa-tree-item>
     `;
   }
-
   private handleProjectChange(e: CustomEvent) {
     const select = e.target as any;
     this.projectId = select.value;
