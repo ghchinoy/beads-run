@@ -17,8 +17,8 @@ The primary goal of this project is to build and maintain a lightweight, statele
 
 1. **Issue Tracking (`bd` / beads):**
    * **MANDATORY:** You must use `bd` for all task tracking. Do NOT use markdown TODO lists.
-   * Run `bd ready` to see active work. Use `bd show <id>`, `bd update <id> --claim`, and `bd close <id>`.
-   * When closing an epic or completing significant work, ensure all tracking is resolved and synced via `bd dolt push`.
+   * **REFER TO `AGENTS.md`:** See `AGENTS.md` for tactical, day-to-day workflow instructions regarding `bd` commands (e.g., claiming, closing, pushing to remote, and session completion rules).
+   * When closing an epic or completing significant work, ensure all tracking is resolved and synced.
 
 2. **Shell Commands & Interactivity:**
    * **NEVER** use interactive flags for shell commands. Commands like `cp`, `rm`, `mv` must be run with force flags (e.g., `rm -rf`, `cp -f`) to prevent the agent from hanging indefinitely on hidden prompts.
