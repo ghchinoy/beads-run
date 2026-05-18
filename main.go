@@ -133,6 +133,7 @@ func ensureWorkspace(projectID string) (string, error) {
 func runBdCmd(dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("bd", args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "BD_JSON_ENVELOPE=1")
 	cmd.Stderr = os.Stderr // Pipe errors to the container logs
 	return cmd.Output()
 }

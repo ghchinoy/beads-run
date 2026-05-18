@@ -142,7 +142,8 @@ export class BeadsExplorer extends LitElement {
       if (!response.ok) {
         throw new Error(`Error ${response.status}: ${await response.text()}`);
       }
-      const flatData = await response.json();
+      const jsonResponse = await response.json();
+      const flatData = jsonResponse.data || jsonResponse;
       this.issues = this.buildTree(flatData);
     } catch (e: any) {
       this.error = e.message || 'Failed to fetch issues';
