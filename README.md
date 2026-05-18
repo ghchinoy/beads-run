@@ -6,8 +6,9 @@ This service supports dynamic, path-based access to multiple beads federated pro
 
 ## Features
 
+- **Built-in UI Explorer:** A lightweight Lit + Shoelace web application served at the root (`/`) for visually browsing and auto-refreshing project issue trees.
 - **Stateless & Serverless:** Designed to run on Google Cloud Run.
-- **Dynamic Routing:** Supports multiple beads projects via `/projects/{project_id}/...` endpoints.
+- **Dynamic Routing:** Supports multiple beads projects via `/api/projects/{project_id}/...` endpoints.
 - **Lazy Initialization:** Workspaces are automatically initialized and pulled from GCS on the first request.
 - **Read-Only Access:** Exposes `list` and `show` commands to retrieve issue tracking data in JSON format.
 
@@ -19,14 +20,15 @@ See [docs/architecture.dot](docs/architecture.dot) for the source.
 
 ## Endpoints
 
-- `GET /projects` - List all projects found dynamically within the `BASE_GCS_URI` bucket.
+- `GET /` - Serves the static Beads Explorer Web UI.
+- `GET /api/projects` - List all projects found dynamically within the `BASE_GCS_URI` bucket.
 
 Given a `project_id` that maps to a directory in your `BASE_GCS_URI`:
 
-- `GET /projects/{project_id}/issues` - List open, in-progress, blocked, and deferred issues (hierarchical).
-- `GET /projects/{project_id}/issues/all` - List all issues, including closed (hierarchical).
-- `GET /projects/{project_id}/issues/{issue_id}` - Get details for a specific issue.
-- `POST /projects/{project_id}/sync` - Force push local changes (if any) to the remote GCS bucket. Note: The service pulls latest changes automatically on requests.
+- `GET /api/projects/{project_id}/issues` - List open, in-progress, blocked, and deferred issues (hierarchical).
+- `GET /api/projects/{project_id}/issues/all` - List all issues, including closed (hierarchical).
+- `GET /api/projects/{project_id}/issues/{issue_id}` - Get details for a specific issue.
+- `POST /api/projects/{project_id}/sync` - Force push local changes (if any) to the remote GCS bucket. Note: The service pulls latest changes automatically on requests.
 
 ## Setup & Deployment
 
