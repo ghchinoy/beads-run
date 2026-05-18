@@ -190,7 +190,8 @@ export class BeadsExplorer extends LitElement {
     try {
       const response = await fetch(`/api/projects/${this.projectId}/issues/${issueId}`);
       if (response.ok) {
-        const data = await response.json();
+        const jsonResponse = await response.json();
+        const data = jsonResponse.data || jsonResponse;
         // bd show returns an array of matching issues
         this.selectedIssue = data.length ? data[0] : null;
       }
