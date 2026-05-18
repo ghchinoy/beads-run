@@ -24,11 +24,12 @@ func ensureWorkspace(projectID string) (string, error) {
 	}
 
 	projectPath := filepath.Join(workDir, projectID)
+	beadsPath := filepath.Join(projectPath, ".beads")
 
 	mu.Lock()
 	defer mu.Unlock()
 
-	if _, err := os.Stat(projectPath); !os.IsNotExist(err) {
+	if _, err := os.Stat(beadsPath); !os.IsNotExist(err) {
 		// Already initialized. Pull to be safe
 		_, err := runBdCmd(projectPath, "dolt", "pull")
 		if err != nil {
@@ -42,8 +43,8 @@ func ensureWorkspace(projectID string) (string, error) {
 		return "", fmt.Errorf("failed to create directory %s: %w", projectPath, err)
 	}
 
-	// Init beads (skip-agents)
-	_, err := runBdCmd(projectPath, "init", "--skip-agents")
+	// Init beads (skip-agents, non-interactive)
+	_, err := runBdCmd(projectPath, "init", "--skip-agents", "--non-interactive")
 	if err != nil {
 		return "", fmt.Errorf("failed to initialize beads for %s: %w", projectID, err)
 	}
@@ -66,8 +67,8 @@ func ensureWorkspace(projectID string) (string, error) {
 }
 
 func runBdCmd(dir string, args ...string) ([]byte, error) {
-	cmdArgs := append(args, "-C", dir)
-	cmd := exec.Command("bd", cmdArgs...)
+	cmd := exec.Command("bd", args...)
+	cmd.Dir = dir
 	cmd.Stderr = os.Stderr // Pipe errors to the container logs
 	return cmd.Output()
 }
