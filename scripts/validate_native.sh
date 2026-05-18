@@ -29,15 +29,24 @@ echo "API started with PID: $API_PID"
 echo "3. Waiting for service to come up..."
 sleep 2
 
-echo "4. Testing endpoints..."
-echo "-> Testing project issues list (will dynamically create /tmp/beads-workspaces/native-test-run)"
-curl -s http://localhost:8080/projects/native-test-run/issues | grep -v 'project_id' || echo "Response received"
+echo "4. Finding a remote project to test..."
+TEST_PROJECT=$(gcloud storage ls "$BASE_GCS_URI" | head -n 1 | awk -F/ '{print $(NF-1)}')
+if [ -z "$TEST_PROJECT" ]; then
+    echo "No existing project found in $BASE_GCS_URI. Using fallback 'native-test-run'"
+    TEST_PROJECT="native-test-run"
+else
+    echo "Found remote project: $TEST_PROJECT"
+fi
+
+echo "5. Testing endpoints..."
+echo "-> Testing project issues list (will dynamically create /tmp/beads-workspaces/$TEST_PROJECT)"
+curl -s http://localhost:8080/projects/$TEST_PROJECT/issues | grep -v 'project_id' || echo "Response received"
 
 echo "-> Testing specific issue show (which doesn't exist yet, should return error or empty)"
-curl -s http://localhost:8080/projects/native-test-run/issues/some-id || echo "Response received"
+curl -s http://localhost:8080/projects/$TEST_PROJECT/issues/some-id || echo "Response received"
 
-echo -e "\n5. Cleaning up..."
+echo -e "\n6. Cleaning up..."
 kill $API_PID || true
-rm -rf /tmp/beads-workspaces/native-test-run
+rm -rf /tmp/beads-workspaces/$TEST_PROJECT
 
 echo "Native Validation complete!"
