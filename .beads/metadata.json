@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "beads_run",
+  "project_id": "28365803-b2a7-4973-8902-938d13580b2d"
+}
