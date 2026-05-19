@@ -6,7 +6,7 @@ This service supports dynamic, path-based access to multiple beads federated pro
 
 ## Features
 
-- **Built-in UI Explorer:** A lightweight Lit + Shoelace web application served at the root (`/`) for visually browsing and auto-refreshing project issue trees.
+- **Built-in UI Explorer:** A lightweight Lit + Web Awesome web application served at the root (`/`) for visually browsing project issue trees. It features an adjustable split-panel layout, dynamic project selection, auto-refresh polling, and rich, color-coded metadata badges.
 - **Stateless & Serverless:** Designed to run on Google Cloud Run.
 - **Dynamic Routing:** Supports multiple beads projects via `/api/projects/{project_id}/...` endpoints.
 - **Lazy Initialization:** Workspaces are automatically initialized and pulled from GCS on the first request.
