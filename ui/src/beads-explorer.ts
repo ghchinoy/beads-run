@@ -102,6 +102,46 @@ export class BeadsExplorer extends LitElement {
     wa-tree {
       margin-top: 1rem;
     }
+    
+    /* Make the label part of wa-tree-item take full width so our flex container works */
+    wa-tree-item::part(label) {
+      display: flex;
+      flex: 1;
+      width: 100%;
+    }
+
+    .tree-item-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 0.25rem 0;
+    }
+    
+    .tree-item-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    
+    .tree-item-badges {
+      display: flex;
+      gap: 0.25rem;
+      align-items: center;
+      flex-shrink: 0;
+      margin-left: 1rem;
+    }
+
+    /* Color code the tree items based on priority using base part */
+    wa-tree-item.priority-0::part(base) { border-left: 3px solid var(--wa-color-danger-500); padding-left: 0.25rem; }
+    wa-tree-item.priority-1::part(base) { border-left: 3px solid var(--wa-color-warning-500); padding-left: 0.25rem; }
+    wa-tree-item.priority-2::part(base) { border-left: 3px solid var(--wa-color-primary-500); padding-left: 0.25rem; }
+    wa-tree-item.priority-3::part(base) { border-left: 3px solid var(--wa-color-neutral-300); padding-left: 0.25rem; }
+    wa-tree-item.priority-4::part(base) { border-left: 3px solid var(--wa-color-neutral-300); padding-left: 0.25rem; }
+
     .status-open { color: var(--wa-color-success-600); }
     .status-in_progress { color: var(--wa-color-primary-600); }
     .status-blocked { color: var(--wa-color-danger-600); }
@@ -276,11 +316,17 @@ export class BeadsExplorer extends LitElement {
 
   private renderTreeItem(issue: Issue): any {
     return html`
-      <wa-tree-item value="${issue.id}">
-        <wa-icon name="${this.getIconForType(issue.issue_type)}" style="margin-right: 0.25rem; color: var(--wa-color-neutral-600);"></wa-icon>
-        <strong>${issue.id}</strong>: ${issue.title}
-        <wa-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</wa-badge>
-        <wa-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</wa-badge>
+      <wa-tree-item value="${issue.id}" class="priority-${issue.priority}">
+        <div class="tree-item-content">
+          <div class="tree-item-title">
+            <wa-icon name="${this.getIconForType(issue.issue_type)}" style="color: var(--wa-color-neutral-600);"></wa-icon>
+            <strong>${issue.id}</strong>: ${issue.title}
+          </div>
+          <div class="tree-item-badges">
+            <wa-badge variant="${this.getStatusVariant(issue.status)}" pill>${issue.status}</wa-badge>
+            <wa-badge variant="${this.getPriorityVariant(issue.priority)}" pill>P${issue.priority}</wa-badge>
+          </div>
+        </div>
         ${issue.children && issue.children.length > 0
           ? issue.children.map(child => this.renderTreeItem(child))
           : ''}
