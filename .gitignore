@@ -5,3 +5,6 @@ bin/
 *.db
 .beads-credential-key
 .DS_Store
+
+# Beads / Dolt files (added by bd init)
+.beads/proxieddb/
