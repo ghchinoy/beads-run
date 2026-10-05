@@ -1,72 +1,68 @@
 # Manual Testing (Native)
 
-This document outlines how to manually test the Beads Run API locally by running it directly on your host machine without containerization.
-
-Since the API is a lightweight Go wrapper around the `bd` binary, it runs blazingly fast natively.
+Run the API directly on your machine, without a container.
 
 ## Prerequisites
 
-- Go 1.23+
-- The `bd` CLI installed and available in your `$PATH`.
+- Go 1.26+, Node 22+
+- `bd` v1.3.1+ and `dolt` on your `PATH` (`bd` shells out to `dolt` to clone remotes)
+- Application Default Credentials with read access to the bucket:
+  `gcloud auth application-default login`
+- At least one onboarded project under `BASE_GCS_URI` (see [onboarding.md](onboarding.md))
 
-## Running the Validation Script
-
-The easiest way to test the API locally is to use the provided validation script:
+## Validation script
 
 ```bash
-./scripts/validate_native.sh
+BASE_GCS_URI="gs://my-bucket/beads" ./scripts/validate_native.sh
 ```
 
-This script will:
-1. Ensure `bd` is available on your system.
-2. Build the API binary via `make build`.
-3. Start the API locally on port 8080 in the background.
-4. Use `curl` to hit the API endpoints and dynamically provision a test workspace in `/tmp/beads-workspaces/native-test-run`.
-5. Kill the API process and clean up the test workspace.
+The script builds the binary, starts it with a throwaway `WORKSPACE_DIR`,
+lists projects, exercises every read endpoint against the first project, checks
+the 404/400 cases, and cleans up.
 
-## Manual Steps
-
-If you want to run the server and test it interactively:
+## Manual steps
 
 ### 1. Start the API
 
-Set the `BASE_GCS_URI` to a GCS bucket (you can use a dummy bucket if you just want to test local initialization, though Dolt push/pull will fail gracefully and still return the local data):
+```bash
+BASE_GCS_URI="gs://my-bucket/beads" make run
+```
+
+`BASE_GCS_URI` is required; the server exits at startup if it is missing or if
+no Google credentials are available. Optional settings (`WORKSPACE_DIR`,
+`PULL_INTERVAL`, `BD_TIMEOUT`, `PROJECT_CACHE_TTL`, `UI_DIR`) are documented in
+the `main.go` package comment.
+
+### 2. Exercise the API
 
 ```bash
-BASE_GCS_URI="gs://my-bucket/beads-remotes" make run
+curl -s localhost:8080/api/projects | jq
+curl -s localhost:8080/api/projects/my-project/issues | jq '.data | length'
+curl -s localhost:8080/api/projects/my-project/issues/my-project-abc | jq '.data[0].title'
+curl -s 'localhost:8080/api/projects/my-project/graph?all=true' | jq '.edges'
+curl -s localhost:8080/api/projects/my-project/epics | jq
 ```
 
-### 2. Test the API
+The first request for a project clones it into
+`$WORKSPACE_DIR/my-project` with `bd init --remote`; later requests pull at
+most once per `PULL_INTERVAL`. Projects that are not in the bucket return
+`404 {"error":"unknown project"}`; the service never creates them.
 
-In a separate terminal, trigger the initialization of a project:
-
-**Test dynamic project creation (empty project):**
-
-```bash
-curl -s http://localhost:8080/api/projects/test-project-native/issues | jq
-```
-
-*Note: The API will create `/tmp/beads-workspaces/test-project-native`, run `bd init --skip-agents --non-interactive`, and then run `bd list` to return the current issues.*
-
-**Test specific issue retrieval:**
-
-```bash
-curl -s http://localhost:8080/api/projects/test-project-native/issues/bd-1 | jq
-```
-
-**Test the UI Explorer:**
-
-Open a web browser and navigate to:
-```
-http://localhost:8080/
-```
-This will load the static Web UI.
+Open <http://localhost:8080/> for the UI.
 
 ### 3. Cleanup
 
-To stop the API, press `Ctrl+C` in the terminal where it is running.
+Stop the server with `Ctrl+C`, then remove cached clones:
 
-You can clean up the dynamically generated workspaces manually:
 ```bash
-rm -rf /tmp/beads-workspaces/test-project-native
+rm -rf /tmp/beads-workspaces
 ```
+
+## Developing the UI
+
+```bash
+cd ui && npm ci && npm run dev
+```
+
+Vite serves the UI with hot reload and proxies `/api` to the Go server on
+`localhost:8080` (see `ui/vite.config.ts`), so run `make run` alongside it.

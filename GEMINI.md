@@ -8,8 +8,9 @@ The primary goal of this project is to build and maintain a lightweight, statele
 ## Technical Architecture & Techniques
 
 ### Backend (Go + http.ServeMux)
-* **API Wrapper:** The Go backend serves as a stateless HTTP API proxy. It uses the `os/exec` package to invoke the `bd` CLI binary locally against dynamic workspaces.
-* **Lazy Initialization:** When a specific project is requested, the API checks if a local workspace exists in `/tmp/beads-workspaces/{project_id}`. If not, it provisions the workspace using `bd init --remote` and pulls the latest state from GCS.
+* **API Wrapper:** The Go backend serves as a stateless HTTP API proxy. It uses the `os/exec` package to invoke the `bd` CLI binary locally against dynamic workspaces. Code is split by responsibility in `package main`: `main.go` (config/startup), `server.go` (routes, validation), `workspace.go` (clone/pull, per-project locks), `bd.go` (subprocess runner), `gcs.go` (bucket listing), `graph.go` (Cytoscape graph).
+* **Style:** Go code follows the go-readability guidelines (gofmt, slog, wrapped errors, table-driven tests with `cmp.Diff`). Run `make check` before committing.
+* **Lazy Initialization:** When a known project (one listed in the bucket) is requested, the API checks if a local workspace exists in `$WORKSPACE_DIR/{project_id}`. If not, it clones it with `bd init --remote`; afterwards it pulls at most once per `PULL_INTERVAL`. Unknown projects return 404; onboarding is documented in `docs/onboarding.md`.
 * **GCS Interaction:** The API uses the native `cloud.google.com/go/storage` Go SDK to perform operations like listing directories (projects) directly from the GCS bucket (`BASE_GCS_URI`), avoiding the need to install the heavy `gcloud` CLI in the container.
 * **Statelessness:** No background Dolt server is needed. The `bd` CLI is invoked with the `-C` flag (or `cmd.Dir`) to run queries directly against the local Dolt database files.
 
@@ -25,7 +26,7 @@ The primary goal of this project is to build and maintain a lightweight, statele
    * If a command is prone to blocking or pagination, pipe it or use appropriate flags (`--no-pager`).
 
 3. **Git Workflow:**
-   * Validate your changes with `make build` before committing.
+   * Validate your changes with `make check` (Go) and `make build` (UI + binary) before committing.
    * Write descriptive, conventional commit messages.
    * Always run `git pull --rebase`, followed by `bd dolt push`, and finally `git push` to ensure remote tracking stays perfectly synchronized.
 

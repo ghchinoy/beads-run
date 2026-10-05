@@ -1,52 +1,62 @@
 #!/bin/bash
-# Validate local API by running it natively on macOS/Linux
+# Validate the API by running it natively on macOS/Linux against a real bucket.
 #
 # Usage:
-#   ./scripts/validate_native.sh
+#   BASE_GCS_URI=gs://my-bucket/beads ./scripts/validate_native.sh
+#
+# Requires: bd and dolt on PATH, Application Default Credentials
+# (gcloud auth application-default login) with read access to the bucket.
 
-set -e
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+: "${BASE_GCS_URI:?Set BASE_GCS_URI, e.g. gs://my-bucket/beads}"
+PORT="${PORT:-8080}"
+BASE_URL="http://localhost:${PORT}"
+WORKSPACE_DIR="$(mktemp -d)"
 
 echo "====================================================="
-echo " Validating Local Beads API (Native Execution)"
+echo " Validating Beads Run API (native)"
+echo "   BASE_GCS_URI=${BASE_GCS_URI}"
+echo "   WORKSPACE_DIR=${WORKSPACE_DIR}"
 echo "====================================================="
 
-# Require bd to be installed
-if ! command -v bd &> /dev/null; then
-    echo "Error: 'bd' is not installed or not in PATH."
-    exit 1
-fi
+for tool in bd dolt curl jq; do
+  command -v "$tool" >/dev/null || { echo "Error: '$tool' is not on PATH."; exit 1; }
+done
 
-echo "1. Building the API binary..."
+echo "1. Building..."
 make build
 
-echo "2. Starting the API server natively in the background..."
-export BASE_GCS_URI="gs://genai-blackbelt-fishfooding-ghchinoy-beads"
-./bin/beads-api &
+echo "2. Starting the server..."
+BASE_GCS_URI="$BASE_GCS_URI" WORKSPACE_DIR="$WORKSPACE_DIR" PORT="$PORT" ./bin/beads-api &
 API_PID=$!
+trap 'kill "$API_PID" 2>/dev/null || true; rm -rf "$WORKSPACE_DIR"' EXIT
 
-echo "API started with PID: $API_PID"
+for _ in $(seq 1 20); do
+  curl -sf "${BASE_URL}/healthz" >/dev/null && break
+  sleep 0.5
+done
 
-echo "3. Waiting for service to come up..."
-sleep 2
-
-echo "4. Finding a remote project to test..."
-TEST_PROJECT=$(gcloud storage ls "$BASE_GCS_URI" | head -n 1 | awk -F/ '{print $(NF-1)}')
+echo "3. Listing projects..."
+curl -sf "${BASE_URL}/api/projects" | jq .
+TEST_PROJECT="$(curl -sf "${BASE_URL}/api/projects" | jq -r '.projects[0] // empty')"
 if [ -z "$TEST_PROJECT" ]; then
-    echo "No existing project found in $BASE_GCS_URI. Using fallback 'native-test-run'"
-    TEST_PROJECT="native-test-run"
-else
-    echo "Found remote project: $TEST_PROJECT"
+  echo "No projects under ${BASE_GCS_URI}. Onboard one first: docs/onboarding.md"
+  exit 1
 fi
+echo "Using project: ${TEST_PROJECT}"
 
-echo "5. Testing endpoints..."
-echo "-> Testing project issues list (will dynamically create /tmp/beads-workspaces/$TEST_PROJECT)"
-curl -s http://localhost:8080/projects/$TEST_PROJECT/issues | grep -v 'project_id' || echo "Response received"
+echo "4. Exercising endpoints (first call clones the project)..."
+curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/issues" | jq '.data | length' | sed 's/^/   open issues: /'
+curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/issues/all" | jq '.data | length' | sed 's/^/   all issues:  /'
+curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/graph?all=true" | jq '{nodes: (.nodes | length), edges: (.edges | length)}'
+curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/epics" | jq '.data | length' | sed 's/^/   epics:       /'
 
-echo "-> Testing specific issue show (which doesn't exist yet, should return error or empty)"
-curl -s http://localhost:8080/projects/$TEST_PROJECT/issues/some-id || echo "Response received"
+echo "5. Negative cases..."
+status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(status "${BASE_URL}/api/projects/does-not-exist-$$/issues")" = 404 ] && echo "   unknown project -> 404"
+[ "$(status "${BASE_URL}/api/projects/${TEST_PROJECT}/issues/no-such-issue-$$")" = 404 ] && echo "   unknown issue   -> 404"
+[ "$(status "${BASE_URL}/api/projects/${TEST_PROJECT}/issues/--help")" = 400 ] && echo "   flag-like id    -> 400"
 
-echo -e "\n6. Cleaning up..."
-kill $API_PID || true
-rm -rf /tmp/beads-workspaces/$TEST_PROJECT
-
-echo "Native Validation complete!"
+echo "Native validation complete."

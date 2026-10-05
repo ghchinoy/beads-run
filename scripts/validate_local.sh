@@ -1,42 +1,50 @@
 #!/bin/bash
-# Validate Beads Run locally using Apple 'container' CLI
-set -e
+# Validate the container image locally using Apple's 'container' CLI.
+#
+# Usage:
+#   BASE_GCS_URI=gs://my-bucket/beads ./scripts/validate_local.sh
+#
+# Your Application Default Credentials (~/.config/gcloud) are mounted
+# read-only so the container can list and clone projects from the bucket.
 
-# Always run from the project root
+set -euo pipefail
 cd "$(dirname "$0")/.."
+
+: "${BASE_GCS_URI:?Set BASE_GCS_URI, e.g. gs://my-bucket/beads}"
+ADC_DIR="${HOME}/.config/gcloud"
 
 echo "====================================================="
 echo " Validating Beads Run using Apple Container CLI"
 echo "====================================================="
 
 echo "1. Building the container image..."
-# Ensure the container service is started
 container system start
-
-# Build the image
 container build -t beads-run:local .
 
 echo "2. Starting the container..."
-# Run the container in the background, mapping port 8080 and providing a dummy GCS URI
-CONTAINER_ID=$(container run -d -p 8080:8080 -e BASE_GCS_URI="gs://example-bucket/beads" beads-run:local)
+CONTAINER_ID=$(container run -d -p 8080:8080 \
+  -e BASE_GCS_URI="$BASE_GCS_URI" \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/gcloud/application_default_credentials.json \
+  -v "${ADC_DIR}:/gcloud:ro" \
+  beads-run:local)
+trap 'container stop "$CONTAINER_ID" >/dev/null; container rm "$CONTAINER_ID" >/dev/null' EXIT
+echo "Container started: $CONTAINER_ID"
 
-echo "Container started with ID: $CONTAINER_ID"
-echo "Waiting 5 seconds for the server to spin up..."
-sleep 5
+for _ in $(seq 1 30); do
+  curl -sf http://localhost:8080/healthz >/dev/null && break
+  sleep 1
+done
 
-echo "3. Validating the API with cURL..."
-# Test 1: Fetching all projects (should be empty or return an error if bucket doesn't exist, but tests routing)
-echo "-> Testing /api/projects"
-curl -s -D - http://localhost:8080/api/projects | head -n 5
-
-echo ""
-# Test 2: Fetching issues for a specific project
-echo "-> Testing /api/projects/test-project/issues"
-curl -s -D - http://localhost:8080/api/projects/test-project/issues | head -n 5
-
-echo ""
-echo "4. Stopping the container..."
-container stop "$CONTAINER_ID"
-container rm "$CONTAINER_ID"
+echo "3. Validating the API..."
+curl -sf http://localhost:8080/api/projects | jq .
+TEST_PROJECT="$(curl -sf http://localhost:8080/api/projects | jq -r '.projects[0] // empty')"
+if [ -n "$TEST_PROJECT" ]; then
+  echo "-> /api/projects/${TEST_PROJECT}/issues"
+  curl -sf "http://localhost:8080/api/projects/${TEST_PROJECT}/issues" | jq '.data | length'
+  echo "-> /api/projects/${TEST_PROJECT}/graph"
+  curl -sf "http://localhost:8080/api/projects/${TEST_PROJECT}/graph" | jq '{nodes: (.nodes | length), edges: (.edges | length)}'
+else
+  echo "No projects found; see docs/onboarding.md"
+fi
 
 echo "Validation complete!"
