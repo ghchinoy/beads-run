@@ -1,264 +1,149 @@
+// Command beads-api serves a web UI and an HTTP API over bd (beads) issue
+// trackers federated through a Google Cloud Storage bucket.
+//
+// Each project is a Dolt remote at $BASE_GCS_URI/<project_id>. On first use
+// the service clones it into a local workspace with `bd init --remote`, then
+// answers requests by running bd against that workspace.
+//
+// Configuration (environment variables):
+//
+//	BASE_GCS_URI       gs://bucket[/prefix] holding one Dolt remote per project (required)
+//	PORT               listen port (default 8080)
+//	WORKSPACE_DIR      root for local workspaces (default /tmp/beads-workspaces)
+//	UI_DIR             directory of built UI assets (default ui/dist)
+//	PULL_INTERVAL      minimum time between pulls per project (default 30s)
+//	BD_TIMEOUT         deadline for each bd invocation (default 2m)
+//	PROJECT_CACHE_TTL  how long the GCS project listing is cached (default 1m)
 package main
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"sync"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"cloud.google.com/go/storage"
-	"google.golang.org/api/iterator"
 )
 
-var (
-	baseGCSURI = os.Getenv("BASE_GCS_URI")
-	workDir    = "/tmp/beads-workspaces"
-	mu         sync.Mutex
-)
-
-// parseGCSURI returns the bucket name and the prefix.
-// e.g., gs://my-bucket/base-folder returns "my-bucket", "base-folder/"
-func parseGCSURI(uri string) (string, string, error) {
-	if !strings.HasPrefix(uri, "gs://") {
-		return "", "", fmt.Errorf("invalid GCS URI, must start with gs://")
-	}
-	trimmed := strings.TrimPrefix(uri, "gs://")
-	parts := strings.SplitN(trimmed, "/", 2)
-	bucket := parts[0]
-	prefix := ""
-	if len(parts) > 1 {
-		prefix = parts[1]
-		if prefix != "" && !strings.HasSuffix(prefix, "/") {
-			prefix += "/"
-		}
-	}
-	return bucket, prefix, nil
+// config is the service configuration, read from the environment.
+type config struct {
+	baseURI         string
+	port            string
+	workspaceDir    string
+	uiDir           string
+	pullInterval    time.Duration
+	bdTimeout       time.Duration
+	projectCacheTTL time.Duration
 }
 
-// listProjectsHandler lists all subdirectories (projects) under the BASE_GCS_URI.
-func listProjectsHandler(w http.ResponseWriter, r *http.Request) {
-	if baseGCSURI == "" {
-		http.Error(w, "BASE_GCS_URI is not set", http.StatusInternalServerError)
-		return
+func configFromEnv() (config, error) {
+	cfg := config{
+		baseURI:      os.Getenv("BASE_GCS_URI"),
+		port:         envOr("PORT", "8080"),
+		workspaceDir: envOr("WORKSPACE_DIR", "/tmp/beads-workspaces"),
+		uiDir:        envOr("UI_DIR", "ui/dist"),
 	}
-
-	bucketName, prefix, err := parseGCSURI(baseGCSURI)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Configuration error: %v", err), http.StatusInternalServerError)
-		return
+	if cfg.baseURI == "" {
+		return config{}, errors.New("BASE_GCS_URI is not set")
 	}
-
-	ctx := context.Background()
-	client, err := storage.NewClient(ctx)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to create storage client: %v", err), http.StatusInternalServerError)
-		return
+	durations := []struct {
+		name string
+		def  time.Duration
+		dst  *time.Duration
+	}{
+		{"PULL_INTERVAL", 30 * time.Second, &cfg.pullInterval},
+		{"BD_TIMEOUT", 2 * time.Minute, &cfg.bdTimeout},
+		{"PROJECT_CACHE_TTL", time.Minute, &cfg.projectCacheTTL},
 	}
-	defer client.Close()
-
-	var projects []string
-	it := client.Bucket(bucketName).Objects(ctx, &storage.Query{
-		Prefix:    prefix,
-		Delimiter: "/",
-	})
-
-	for {
-		attrs, err := it.Next()
-		if err == iterator.Done {
-			break
-		}
+	for _, d := range durations {
+		v, err := envDuration(d.name, d.def)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to list GCS bucket: %v", err), http.StatusInternalServerError)
-			return
+			return config{}, err
 		}
-		if attrs.Prefix != "" {
-			// Extract just the project name from the prefix
-			projName := strings.TrimPrefix(attrs.Prefix, prefix)
-			projName = strings.TrimSuffix(projName, "/")
-			if projName != "" {
-				projects = append(projects, projName)
-			}
-		}
+		*d.dst = v
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]interface{}{"projects": projects}); err != nil {
-		log.Printf("Failed to encode projects response: %v", err)
-	}
+	return cfg, nil
 }
 
-// ensureWorkspace initializes the local dolt db for a given project if it doesn't exist
-func ensureWorkspace(projectID string) (string, error) {
-	if baseGCSURI == "" {
-		return "", fmt.Errorf("BASE_GCS_URI is not set")
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
 	}
-
-	projectPath := filepath.Join(workDir, projectID)
-	beadsPath := filepath.Join(projectPath, ".beads")
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if _, err := os.Stat(beadsPath); !os.IsNotExist(err) {
-		// Already initialized. Pull to be safe
-		_, err := runBdCmd(projectPath, "dolt", "pull")
-		if err != nil {
-			log.Printf("Failed to pull latest for %s: %v. Continuing with current state.", projectID, err)
-		}
-		return projectPath, nil
-	}
-
-	// Make dir
-	if err := os.MkdirAll(projectPath, 0755); err != nil {
-		return "", fmt.Errorf("failed to create directory %s: %w", projectPath, err)
-	}
-
-	remoteURI := strings.TrimSuffix(baseGCSURI, "/") + "/" + projectID
-
-	// Init beads with remote cloning enabled (handles both empty and existing databases safely)
-	_, err := runBdCmd(projectPath, "init", "--skip-agents", "--non-interactive", "--remote", remoteURI)
-	if err != nil {
-		return "", fmt.Errorf("failed to initialize beads for %s: %w", projectID, err)
-	}
-
-	return projectPath, nil
+	return def
 }
 
-func runBdCmd(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("bd", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "BD_JSON_ENVELOPE=1")
-	cmd.Stderr = os.Stderr // Pipe errors to the container logs
-	return cmd.Output()
-}
-
-func listIssuesHandler(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project_id")
-	if projectID == "" {
-		http.Error(w, "project_id is required", http.StatusBadRequest)
-		return
+func envDuration(name string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
 	}
-
-	dir, err := ensureWorkspace(projectID)
+	d, err := time.ParseDuration(v)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Workspace error: %v", err), http.StatusInternalServerError)
-		return
+		return 0, fmt.Errorf("parsing %s=%q: %w", name, v, err)
 	}
-
-	out, err := runBdCmd(dir, "list", "--status", "open,in_progress,blocked,deferred", "--tree", "--json")
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to list issues: %v", err), http.StatusInternalServerError)
-		return
-	}
-	
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(out)
-}
-
-func listAllIssuesHandler(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project_id")
-	if projectID == "" {
-		http.Error(w, "project_id is required", http.StatusBadRequest)
-		return
-	}
-
-	dir, err := ensureWorkspace(projectID)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Workspace error: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	out, err := runBdCmd(dir, "list", "--all", "--tree", "--json")
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to list all issues: %v", err), http.StatusInternalServerError)
-		return
-	}
-	
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(out)
-}
-
-func getIssueHandler(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project_id")
-	issueID := r.PathValue("issue_id")
-
-	if projectID == "" || issueID == "" {
-		http.Error(w, "project_id and issue_id are required", http.StatusBadRequest)
-		return
-	}
-
-	dir, err := ensureWorkspace(projectID)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Workspace error: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	out, err := runBdCmd(dir, "show", issueID, "--json")
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to get issue: %v", err), http.StatusInternalServerError)
-		return
-	}
-	
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(out)
-}
-
-func syncHandler(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("project_id")
-	if projectID == "" {
-		http.Error(w, "project_id is required", http.StatusBadRequest)
-		return
-	}
-
-	dir, err := ensureWorkspace(projectID)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Workspace error: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	// ensureWorkspace already pulls. We can just push local changes if any.
-	_, err = runBdCmd(dir, "dolt", "push")
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to push: %v", err), http.StatusInternalServerError)
-		return
-	}
-	
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"status":"synced"}`))
+	return d, nil
 }
 
 func main() {
-	if baseGCSURI == "" {
-		log.Println("WARNING: BASE_GCS_URI is not set. Workspace initialization will fail.")
-	} else {
-		log.Printf("Using BASE_GCS_URI: %s", baseGCSURI)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		slog.Error("fatal error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	cfg, err := configFromEnv()
+	if err != nil {
+		return err
+	}
+	loc, err := parseGCSURI(cfg.baseURI)
+	if err != nil {
+		return err
+	}
+	client, err := storage.NewClient(ctx)
+	if err != nil {
+		return fmt.Errorf("creating storage client: %w", err)
+	}
+	defer func() {
+		if err := client.Close(); err != nil {
+			slog.Warn("closing storage client", "error", err)
+		}
+	}()
+
+	runner := execRunner{binary: "bd", timeout: cfg.bdTimeout}
+	srv := &server{
+		catalog:    newProjectCatalog(&gcsProjectLister{client: client, loc: loc}, cfg.projectCacheTTL),
+		workspaces: newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval),
+		runner:     runner,
+		uiDir:      cfg.uiDir,
+	}
+	httpServer := &http.Server{
+		Addr:              ":" + cfg.port,
+		Handler:           srv.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	mux := http.NewServeMux()
-	
-	mux.HandleFunc("GET /api/projects", listProjectsHandler)
-	mux.HandleFunc("GET /api/projects/{project_id}/issues", listIssuesHandler)
-	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", listAllIssuesHandler)
-	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", getIssueHandler)
-	mux.HandleFunc("POST /api/projects/{project_id}/sync", syncHandler)
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("server listening", "port", cfg.port, "base_gcs_uri", cfg.baseURI)
+		errCh <- httpServer.ListenAndServe()
+	}()
 
-	// Serve static UI files
-	fs := http.FileServer(http.Dir("ui/dist"))
-	mux.Handle("/", fs)
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("serving HTTP: %w", err)
+	case <-ctx.Done():
 	}
-
-	log.Printf("Server listening on port %s", port)
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
-		log.Fatalf("Server error: %v", err)
-	}
+	slog.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return httpServer.Shutdown(shutdownCtx)
 }

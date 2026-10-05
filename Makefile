@@ -1,21 +1,36 @@
-.PHONY: all build build-ui build-go run clean
+.PHONY: all build build-ui build-go run test vet lint fmt fmt-check check clean
 
 all: build
 
+build: build-ui build-go
+
 build-ui:
-	cd ui && npm install && npm run build
+	cd ui && npm ci && npm run build
 
 build-go:
-	go mod tidy
 	mkdir -p bin
-	go build -o bin/beads-api main.go
-
-build: build-ui build-go
+	go build -o bin/beads-api .
 
 run: build
 	./bin/beads-api
 
+test:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+lint:
+	golangci-lint run ./...
+
+fmt:
+	gofmt -s -w .
+
+fmt-check:
+	@out="$$(gofmt -s -l .)"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+
+# Quality gate for Go changes: formatting, vet, lint, tests.
+check: fmt-check vet lint test
+
 clean:
-	rm -rf bin
-	rm -rf ui/dist
-	rm -rf ui/node_modules
+	rm -rf bin ui/dist ui/node_modules

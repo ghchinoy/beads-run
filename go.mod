@@ -4,6 +4,7 @@ go 1.26.1
 
 require (
 	cloud.google.com/go/storage v1.62.1
+	github.com/google/go-cmp v0.7.0
 	google.golang.org/api v0.279.0
 )
 

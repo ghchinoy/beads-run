@@ -1,53 +1,58 @@
-# Stage 1: Build the UI
-FROM node:20-alpine AS ui-builder
+# Versions are pinned so builds are reproducible. Bump deliberately.
+ARG NODE_VERSION=22
+ARG GO_VERSION=1.26
+ARG ALPINE_VERSION=3.22
+# bd release; see https://github.com/steveyegge/beads/releases
+ARG BD_VERSION=v1.3.1
+# Dolt CLI; bd shells out to it to clone remotes (bd init --remote).
+ARG DOLT_VERSION=v2.4.0
+
+# Stage 1: Build the UI.
+FROM node:${NODE_VERSION}-alpine AS ui-builder
 WORKDIR /ui
 COPY ui/package*.json ./
 RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-# Stage 2: Build the Go API and Beads CLI
-FROM golang:alpine AS go-builder
+# Stage 2: Build the API server and the bd CLI.
+FROM golang:${GO_VERSION}-alpine AS go-builder
+ARG BD_VERSION
+# bd's go.mod may require a newer patch toolchain than the base image.
+ENV GOTOOLCHAIN=auto
+# CGO is required for bd's embedded Dolt engine. The gms_pure_go tag uses Go's
+# regexp instead of ICU, so no ICU headers or runtime libraries are needed.
+RUN apk add --no-cache gcc g++ musl-dev
+RUN CGO_ENABLED=1 go install -tags gms_pure_go github.com/steveyegge/beads/cmd/bd@${BD_VERSION}
+
 WORKDIR /app
 COPY go.mod go.sum ./
-COPY main.go ./
+RUN go mod download
+COPY *.go ./
+RUN CGO_ENABLED=0 go build -trimpath -o beads-api .
 
-# Install C compiler for CGO (required by embedded dolt)
-RUN apk add --no-cache gcc g++ musl-dev icu-dev
+# Stage 3: Runtime image.
+FROM alpine:${ALPINE_VERSION}
+ARG DOLT_VERSION
+RUN apk add --no-cache bash ca-certificates curl git libstdc++ libgcc
 
-# Build the Go API wrapper
-RUN go build -o beads-api main.go
+RUN curl -fsSL "https://github.com/dolthub/dolt/releases/download/${DOLT_VERSION}/install.sh" | bash
 
-# Install beads CLI
-# This assumes the beads repo is public. If it's private or you want a specific version,
-# you can copy a pre-built linux binary instead.
-RUN CGO_ENABLED=1 go install github.com/steveyegge/beads/cmd/bd@latest
-
-# Stage 3: Final runtime image
-FROM alpine:latest
-
-# Install runtime dependencies required by dolt and beads (CGO linked libraries)
-RUN apk add --no-cache bash curl git icu-libs libstdc++ libgcc
-
-# Install Dolt (the underlying SQL engine beads uses)
-RUN curl -L https://github.com/dolthub/dolt/releases/latest/download/install.sh | bash
+# Dolt needs a commit identity to author the merge commits a pull creates;
+# without one even a no-op pull fails.
+RUN dolt config --global --add user.name "beads-run" \
+ && dolt config --global --add user.email "beads-run@localhost" \
+ && git config --global user.name "beads-run" \
+ && git config --global user.email "beads-run@localhost"
 
 WORKDIR /app
-
-# Copy the API binary from builder
 COPY --from=go-builder /app/beads-api .
-
-# Copy the beads binary
 COPY --from=go-builder /go/bin/bd /usr/local/bin/bd
-
-# Copy the built UI static files
 COPY --from=ui-builder /ui/dist ./ui/dist
 
-# Environment variables
 ENV PORT=8080
-# Set this when deploying to Cloud Run
-# ENV BASE_GCS_URI="gs://your-bucket-name/base-folder"
+# Required at deploy time, e.g. gs://your-bucket/base-folder
+# ENV BASE_GCS_URI=""
 
 EXPOSE 8080
-
 CMD ["./beads-api"]

@@ -8,3 +8,6 @@ bin/
 
 # Beads / Dolt files (added by bd init)
 .beads/proxieddb/
+
+# bd runtime locks (bd doctor: *.gate.lock*)
+*.gate.lock*
