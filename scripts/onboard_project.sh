@@ -112,15 +112,17 @@ if [ "${DRY_RUN:-0}" = 1 ]; then
 fi
 
 sync_cmd="bd sync"
-[ "$REMOTE_NAME" = origin ] || sync_cmd="bd sync --remote ${REMOTE_NAME}"
+# With a separate origin, sync it first so the bucket receives everything.
+[ "$REMOTE_NAME" = origin ] || sync_cmd="bd sync && bd sync --remote ${REMOTE_NAME}"
 
 cat <<EOF
 
 Done. ${PROJECT_ID} is federated at ${REMOTE_URL}.
 
 Next steps:
-  * Keep the bucket current: run '${sync_cmd}' at the end of each session,
-    or on a timer (see docs/onboarding.md, "Keep it in sync").
+  * Keep the bucket current: run '${sync_cmd}' at the end of each session
+    (put it in AGENTS.md in place of 'bd dolt push'), or on a timer
+    (see docs/onboarding.md, "Keep it in sync").
   * Commit any change to .beads/config.yaml (naming the remote 'origin'
     records sync.remote there).
   * Open the Explorer and pick '${PROJECT_ID}' (new projects appear within

@@ -58,7 +58,14 @@ onboarding script copies your git identity into Dolt if it finds none.
 **Shared `.beads/` directories (dev containers, VMs with bind mounts):** run
 every step on the **host** that owns the Dolt server. Do not run them from a
 container that shares the directory: starting a second Dolt server there would
-take the host's write lock.
+take the host's write lock. This includes pushes: when Google credentials are
+in the environment (`GOOGLE_APPLICATION_CREDENTIALS`), bd hands GCS
+pushes and pulls to a local `dolt` process that works on `.beads/dolt` directly.
+
+**Your git working tree doesn't matter.** Onboarding only touches the Dolt
+database, so uncommitted or unpushed code changes (or a branch that is behind)
+don't block it. You don't need `git pull` first; `bd sync` brings the database
+up to date with its current remote.
 
 ## 2. Choose a project ID
 
@@ -122,8 +129,18 @@ bd dolt remote add beads-run gs://my-bucket/beads/my-project
 bd dolt push --no-adopt --remote beads-run
 ```
 
-Every sync must then name that remote: `bd sync --remote beads-run`. The script
-picks the name `beads-run` automatically when `origin` is taken.
+The script picks the name `beads-run` automatically when `origin` is taken.
+
+`bd sync` syncs one remote per run, so keep both current. Run `bd sync` first so
+the bucket gets what `origin` has, then sync the bucket:
+
+```bash
+bd sync && bd sync --remote beads-run
+```
+
+Put that line in the project's `AGENTS.md` session-close steps wherever it
+says `bd dolt push`. Example: `gemini-avatar` (origin is
+`refs/dolt/data` on GitHub, `beads-run` is the bucket).
 
 ### Case C: brand-new project (no `.beads/` yet)
 
@@ -171,7 +188,8 @@ loop: pull, check for conflicts, repair `is_blocked`, push with retry.
 checklist):
 
 ```bash
-bd sync                      # or: bd sync --remote beads-run   (Case B)
+bd sync                                  # Case A: the bucket is origin
+bd sync && bd sync --remote beads-run    # Case B: git/DoltHub origin + bucket
 ```
 
 **Or on a timer** (every minute is reasonable; a sync with nothing to do
