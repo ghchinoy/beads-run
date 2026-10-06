@@ -6,6 +6,9 @@ Run the API directly on your machine, without a container.
 
 - Go 1.26+, Node 22+
 - `bd` v1.3.1+ and `dolt` on your `PATH` (`bd` shells out to `dolt` to clone remotes)
+- That `bd` must be built with CGO (`brew install beads` and the release binaries are). A
+  `CGO_ENABLED=0` build can't open the embedded Dolt engine, so every clone fails with
+  `embeddeddolt: requires CGO` and the API returns 500s
 - Application Default Credentials with read access to the bucket:
   `gcloud auth application-default login`
 - At least one onboarded project under `BASE_GCS_URI` (see [onboarding.md](onboarding.md))
