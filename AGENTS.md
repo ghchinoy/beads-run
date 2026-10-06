@@ -3,15 +3,15 @@
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
+> (`.beads/dolt/`); cross-machine and Cloud Run sync uses `bd sync` against a
+> federated GCS bucket remote (`gs://genai-blackbelt-fishfooding-ghchinoy-beads/<project-id>`
+> configured as `origin`) — separate from `refs/heads/*` where your code lives.
 > `.beads/issues.jsonl` is a passive export, not the wire protocol.
 >
-> See [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
+> See [docs/onboarding.md](docs/onboarding.md) for bucket federation setup and
+> [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
+> for general anti-patterns (don't treat JSONL as the source of truth; don't
+> `bd import` during normal operation).
 
 ## Quick Reference
 
@@ -20,7 +20,7 @@ bd ready              # Find available work
 bd show <id>          # View issue details
 bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
+bd sync               # Pull, recompute blocked flags, and push to GCS remote
 ```
 
 ## Non-Interactive Shell Commands
@@ -46,6 +46,9 @@ cp -rf source dest          # NOT: cp -r source dest
 - `ssh` - use `-o BatchMode=yes` to fail instead of prompting
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
+- `bd doctor --fix` - always pass `--yes` (`bd doctor --fix --yes`) to skip interactive confirmation
+- `bd migrate` - pass `--force` (`bd migrate --force`) when designated to apply schema migrations on a remote-backed database
+- `bd close` - when closing issues claimed by another actor in scripts, set `BEADS_ACTOR` to match the assignee or pass `--force`
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
 ## Beads Issue Tracker
@@ -59,6 +62,7 @@ bd ready              # Find available work
 bd show <id>          # View issue details
 bd update <id> --claim  # Claim work
 bd close <id>         # Complete work
+bd sync               # Sync Dolt database with GCS remote
 ```
 
 ### Rules
@@ -67,7 +71,7 @@ bd close <id>         # Complete work
 - Run `bd prime` for detailed command reference and session close protocol
 - Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
 
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `bd sync` against the GCS bucket remote (`origin`); `.beads/issues.jsonl` is a passive export. See `docs/onboarding.md` and https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
 
 ## Session Completion
 
@@ -76,16 +80,17 @@ bd close <id>         # Complete work
 **MANDATORY WORKFLOW:**
 
 1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
+2. **Run quality gates** (if code changed) - `make check` and `make build`
+3. **Update issue status** - Close finished work, update in-progress items, and export `.beads/issues.jsonl` (`bd export -o .beads/issues.jsonl`)
 4. **PUSH TO REMOTE** - This is MANDATORY:
    ```bash
    git pull --rebase
+   bd sync
    git push
    git status  # MUST show "up to date with origin"
    ```
 5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
+6. **Verify** - All changes committed AND pushed, and `bd doctor` shows 0 errors
 7. **Hand off** - Provide context for next session
 
 **CRITICAL RULES:**
