@@ -40,7 +40,7 @@ done
 
 echo "3. Listing projects..."
 curl -sf "${BASE_URL}/api/projects" | jq .
-TEST_PROJECT="$(curl -sf "${BASE_URL}/api/projects" | jq -r '.projects[0] // empty')"
+TEST_PROJECT="${TEST_PROJECT:-$(curl -sf "${BASE_URL}/api/projects" | jq -r 'if (.projects | index("beads-run")) then "beads-run" else (.projects[0] // empty) end')}"
 if [ -z "$TEST_PROJECT" ]; then
   echo "No projects under ${BASE_GCS_URI}. Onboard one first: docs/onboarding.md"
   exit 1
@@ -52,6 +52,7 @@ curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/issues" | jq '.data | length'
 curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/issues/all" | jq '.data | length' | sed 's/^/   all issues:  /'
 curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/graph?all=true" | jq '{nodes: (.nodes | length), edges: (.edges | length)}'
 curl -sf "${BASE_URL}/api/projects/${TEST_PROJECT}/epics" | jq '.data | length' | sed 's/^/   epics:       /'
+curl -sf -X POST "${BASE_URL}/api/projects/${TEST_PROJECT}/sync" | jq -c . | sed 's/^/   sync:        /'
 
 echo "5. Negative cases..."
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }

@@ -37,7 +37,7 @@ done
 
 echo "3. Validating the API..."
 curl -sf http://localhost:8080/api/projects | jq .
-TEST_PROJECT="$(curl -sf http://localhost:8080/api/projects | jq -r '.projects[0] // empty')"
+TEST_PROJECT="${TEST_PROJECT:-$(curl -sf http://localhost:8080/api/projects | jq -r 'if (.projects | index("beads-run")) then "beads-run" else (.projects[0] // empty) end')}"
 if [ -n "$TEST_PROJECT" ]; then
   echo "-> /api/projects/${TEST_PROJECT}/issues"
   curl -sf "http://localhost:8080/api/projects/${TEST_PROJECT}/issues" | jq '.data | length'

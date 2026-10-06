@@ -64,12 +64,12 @@ if ! gcloud iam service-accounts describe "${SERVICE_ACCOUNT}" --project "${PROJ
     done
 fi
 
-echo "Granting roles..."
-# Uploading/pulling media requires storage admin/objectAdmin
-gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+echo "Granting bucket roles..."
+BUCKET_URI="gs://$(echo "${BASE_GCS_URI#gs://}" | cut -d/ -f1)"
+gcloud storage buckets add-iam-policy-binding "${BUCKET_URI}" \
     --member="serviceAccount:${SERVICE_ACCOUNT}" \
-    --role="roles/storage.admin" \
-    --condition=None --quiet >/dev/null
+    --role="roles/storage.objectAdmin" \
+    --quiet >/dev/null
 
 echo "Granting Service Account User role (to self for OIDC)..."
 gcloud iam service-accounts add-iam-policy-binding "${SERVICE_ACCOUNT}" \

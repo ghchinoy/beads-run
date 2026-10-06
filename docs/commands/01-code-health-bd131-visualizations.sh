@@ -44,9 +44,10 @@ child() {
     --description "$5" --actor "$AUTHOR" --silent
 }
 
-echo "==> 0. bd 1.3.1 host maintenance (hooks were v1.1.0; .gitignore patterns missing)"
+echo "==> 0. bd 1.3.1 host maintenance (hooks were v1.1.0; schema migration 1.1.0 -> 1.3.1)"
 bd hooks install || true
-bd doctor --fix || true
+bd migrate --force || true
+bd doctor --fix --yes || true
 
 echo "==> 1. Verification task (host responsibilities)"
 if ! bd show beads-run-vfy >/dev/null 2>&1; then
