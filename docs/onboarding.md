@@ -221,6 +221,7 @@ and reports these outcomes as HTTP 200/409/503/500.
 | Auth works in your shell but push fails (server mode) | The Dolt SQL server started before your credentials were exported | Restart it (`bd dolt stop && bd dolt start`) in a shell that has ADC |
 | `403` / permission denied on push | Missing bucket IAM | `roles/storage.objectAdmin` on the bucket |
 | `bd sync` exits 2 | Conflicting edits on two replicas | See below |
+| `bd sync`: `cannot merge with uncommitted changes` | The Dolt working set has uncommitted writes (an agent mid-write, or batch/off auto-commit). This is about the Dolt DB, not your git tree | Wait for active writers to finish, check `bd vc status`, then `bd dolt commit -m '...'` and `bd sync`. Onboarding can still go ahead: the push sends committed history only |
 | Explorer is stale | Service pulls at most every `PULL_INTERVAL` | Click **Refresh** after 30s, or **Sync** |
 
 Resolving a conflict (inside `.beads/dolt/<database>`):
