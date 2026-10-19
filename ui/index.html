@@ -1,20 +1,25 @@
 <!doctype html>
-<html lang="en" class="wa-theme-shoelace wa-palette-shoelace">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Beads Explorer</title>
+    <!-- Apply the saved theme before first paint so dark mode doesn't flash light. -->
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('beads-run-theme') || 'system';
+      } catch {
+        document.documentElement.dataset.theme = 'system';
+      }
+    </script>
     <style>
       body {
         margin: 0;
-        font-family: var(--wa-font-family-body);
-        background-color: var(--wa-color-surface-lowered);
-        color: var(--wa-color-text-normal);
       }
     </style>
   </head>
-  <body>
+  <body class="lumi-root">
     <beads-explorer></beads-explorer>
     <script type="module" src="/src/beads-explorer.ts"></script>
   </body>

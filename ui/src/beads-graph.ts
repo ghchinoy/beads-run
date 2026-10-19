@@ -1,11 +1,19 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
+import { lumiBase, lumiFocusRing, lumiType } from '@ghchinoy/luminous-lit/theme';
+import '@ghchinoy/luminous-lit/components/lumi-badge';
+import '@ghchinoy/luminous-lit/components/lumi-banner';
+import '@ghchinoy/luminous-lit/components/lumi-box';
+import '@ghchinoy/luminous-lit/components/lumi-button';
+import '@ghchinoy/luminous-lit/components/lumi-flex';
+import '@ghchinoy/luminous-lit/components/lumi-icon-button';
+import '@ghchinoy/luminous-lit/components/lumi-text';
+
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from 'cytoscape';
 import elk from 'cytoscape-elk';
 
 import { fetchGraph, fetchTimeline, type IssueGraph, type ProjectCommit, type ProjectTimeline } from './api';
-import { IssueSelectEvent, STATUS_COLORS, statusColor, statusLabel } from './presentation';
-import '@awesome.me/webawesome/dist/components/slider/slider.js';
+import { IssueSelectEvent, STATUS_COLORS, formatDate, statusColor, statusLabel } from './presentation';
 
 cytoscape.use(elk);
 
@@ -54,8 +62,6 @@ const GRAPH_STYLE: StylesheetJson = [
       'border-color': (n: cytoscape.NodeSingular) => statusColor(n.data('status')),
       'border-width': 2,
       label: (n: cytoscape.NodeSingular) => `${n.id()} · ${truncate(n.data('label'), 48)}`,
-      // The label sits just above the box, in room that ELK reserves via the
-      // extra top padding in nodeLayoutOptions (see runLayout).
       'text-valign': 'top',
       'text-halign': 'center',
       'text-margin-y': -4,
@@ -113,134 +119,125 @@ function topology(graph: IssueGraph): string {
  */
 @customElement('beads-graph')
 export class BeadsGraph extends LitElement {
-  static styles = css`
-    :host {
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      min-height: 400px;
-    }
-    .toolbar {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-s);
-      flex-wrap: wrap;
-      margin-bottom: var(--wa-space-s);
-    }
-    .legend {
-      display: flex;
-      gap: var(--wa-space-s);
-      flex-wrap: wrap;
-      font-size: var(--wa-font-size-xs);
-      color: var(--wa-color-text-quiet);
-      margin-left: auto;
-    }
-    .swatch {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      border-radius: 2px;
-      margin-right: 4px;
-      vertical-align: middle;
-    }
-    .line {
-      display: inline-block;
-      width: 18px;
-      height: 0;
-      border-top: 2px solid #94a3b8;
-      margin-right: 4px;
-      vertical-align: middle;
-    }
-    #cy {
-      position: relative;
-      flex: 1;
-      min-height: 0;
-      border: 1px solid var(--wa-color-surface-border);
-      border-radius: var(--wa-border-radius-m);
-      background: var(--wa-color-surface-default);
-    }
-    .replay-bar {
-      display: flex;
-      flex-direction: column;
-      gap: var(--wa-space-xs);
-      background: var(--wa-color-surface-raised, #f8fafc);
-      border: 1px solid var(--wa-color-surface-border, #e2e8f0);
-      border-radius: var(--wa-border-radius-m, 6px);
-      padding: var(--wa-space-xs) var(--wa-space-m);
-      margin-bottom: var(--wa-space-s);
-    }
-    .replay-bar.flattened {
-      opacity: 0.55;
-      background: var(--wa-color-surface-lowered, #f1f5f9);
-    }
-    .replay-header {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-m);
-      flex-wrap: wrap;
-    }
-    .replay-controls {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-2xs);
-    }
-    .slider-container {
-      width: 100%;
-      padding: 0 var(--wa-space-2xs);
-    }
-    .commit-info {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-s);
-      font-size: var(--wa-font-size-xs, 12px);
-      color: var(--wa-color-text-quiet, #64748b);
-      flex-wrap: wrap;
-      flex: 1;
-    }
-    .commit-step {
-      font-weight: 600;
-      color: var(--wa-color-text-normal, #0f172a);
-      font-variant-numeric: tabular-nums;
-    }
-    .commit-msg {
-      font-family: var(--wa-font-family-mono, monospace);
-      color: var(--wa-color-text-link, #0284c7);
-      background: var(--wa-color-surface-default, #ffffff);
-      border: 1px solid var(--wa-color-surface-border, #e2e8f0);
-      padding: 2px 8px;
-      border-radius: 4px;
-      max-width: 480px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .commit-meta {
-      color: var(--wa-color-text-quiet, #64748b);
-      font-size: var(--wa-font-size-2xs, 11px);
-    }
-    .live-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 600;
-      color: #16a34a;
-      font-size: var(--wa-font-size-xs, 12px);
-    }
-    .live-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #16a34a;
-      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
-    }
-    .meta {
-      color: var(--wa-color-text-quiet, #64748b);
-    }
-    .message {
-      color: var(--wa-color-text-quiet);
-      padding: var(--wa-space-m);
-    }
-  `;
+  static override styles = [
+    lumiBase,
+    lumiFocusRing,
+    css`
+      :host {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 420px;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-s);
+        flex-wrap: wrap;
+        margin-bottom: var(--lumi-space-s);
+      }
+      .legend {
+        display: flex;
+        gap: var(--lumi-space-s);
+        flex-wrap: wrap;
+        ${lumiType('caption')}
+        color: var(--lumi-text-muted);
+        margin-inline-start: auto;
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-inline-end: 4px;
+        vertical-align: middle;
+      }
+      .line {
+        display: inline-block;
+        width: 18px;
+        height: 0;
+        border-top: 2px solid #94a3b8;
+        margin-inline-end: 4px;
+        vertical-align: middle;
+      }
+      #cy {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        border-radius: var(--lumi-radius-l);
+        background: var(--lumi-sys-color-surface-bright);
+      }
+      .replay-bar {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lumi-space-xs);
+        background: var(--lumi-sys-color-surface-container);
+        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        border-radius: var(--lumi-radius-l);
+        padding: var(--lumi-space-s) var(--lumi-space-m);
+        margin-bottom: var(--lumi-space-s);
+      }
+      .replay-bar.flattened {
+        opacity: 0.55;
+        background: var(--lumi-sys-color-surface-dim);
+      }
+      .replay-header {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-m);
+        flex-wrap: wrap;
+      }
+      .replay-controls {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-xs);
+      }
+      .slider-container {
+        width: 100%;
+        display: flex;
+        align-items: center;
+      }
+      input.scrubber {
+        width: 100%;
+        height: 6px;
+        accent-color: var(--lumi-sys-color-primary);
+        cursor: pointer;
+      }
+      input.scrubber:disabled {
+        cursor: not-allowed;
+      }
+      .commit-info {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-s);
+        ${lumiType('caption')}
+        color: var(--lumi-text-muted);
+        flex-wrap: wrap;
+        flex: 1;
+      }
+      .commit-step {
+        ${lumiType('body-small-emphasized')}
+        color: var(--lumi-sys-color-on-surface);
+        font-variant-numeric: tabular-nums;
+      }
+      .commit-msg {
+        font-family: var(--lumi-font-code);
+        color: var(--lumi-sys-color-primary);
+        background: var(--lumi-sys-color-surface-bright);
+        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        padding: 2px 8px;
+        border-radius: var(--lumi-radius-s);
+        max-width: 480px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .message {
+        padding: var(--lumi-space-l);
+      }
+    `,
+  ];
 
   @property() projectId = '';
   @property({ type: Boolean }) showAll = false;
@@ -264,11 +261,11 @@ export class BeadsGraph extends LitElement {
   private playTimer?: number;
   private activeRequest = 0;
 
-  firstUpdated() {
+  override firstUpdated() {
     this.resizeObserver.observe(this.container);
   }
 
-  disconnectedCallback() {
+  override disconnectedCallback() {
     super.disconnectedCallback();
     this.pause();
     this.resizeObserver.disconnect();
@@ -277,7 +274,7 @@ export class BeadsGraph extends LitElement {
     this.lastTopology = '';
   }
 
-  protected updated(changed: PropertyValues<this>) {
+  protected override updated(changed: PropertyValues<this>) {
     if (changed.has('projectId')) {
       this.pause();
       this.commitIndex = -1;
@@ -401,16 +398,7 @@ export class BeadsGraph extends LitElement {
   }
 
   private onSliderInput(e: Event) {
-    const target = e.target as HTMLElement & { value: number | string };
-    const val = Number(target.value);
-    if (!Number.isNaN(val) && val !== this.commitIndex) {
-      this.pause();
-      void this.goToCommit(val);
-    }
-  }
-
-  private onSliderChange(e: Event) {
-    const target = e.target as HTMLElement & { value: number | string };
+    const target = e.target as HTMLInputElement;
     const val = Number(target.value);
     if (!Number.isNaN(val) && val !== this.commitIndex) {
       this.pause();
@@ -505,7 +493,7 @@ export class BeadsGraph extends LitElement {
     this.runLayout();
   }
 
-  render() {
+  override render() {
     const totalCommits = this.timeline?.commits.length ?? 0;
     const isFlattened = Boolean(this.timeline?.flattened);
     const sliderMax = Math.max(0, totalCommits - 1);
@@ -513,16 +501,20 @@ export class BeadsGraph extends LitElement {
 
     return html`
       <div class="toolbar">
-        <wa-button size="s" appearance="outlined" @click=${() => this.cy?.fit(undefined, 24)}>
-          <wa-icon slot="start" name="expand"></wa-icon>Fit
-        </wa-button>
-        <wa-button size="s" appearance="outlined" @click=${() => this.runLayout()}>
-          <wa-icon slot="start" name="diagram-project"></wa-icon>Re-layout
-        </wa-button>
-        <wa-button size="s" appearance="outlined" @click=${this.toggleDirection}>
-          <wa-icon slot="start" name=${this.direction === 'RIGHT' ? 'arrow-down' : 'arrow-right'}></wa-icon>
+        <lumi-button size="s" variant="on-surface" icon="selectWindow2" @click=${() => this.cy?.fit(undefined, 24)}>
+          Fit
+        </lumi-button>
+        <lumi-button size="s" variant="on-surface" icon="networkNode" @click=${() => this.runLayout()}>
+          Re-layout
+        </lumi-button>
+        <lumi-button
+          size="s"
+          variant="on-surface"
+          icon=${this.direction === 'RIGHT' ? 'arrowDownward' : 'arrowForward'}
+          @click=${this.toggleDirection}
+        >
           ${this.direction === 'RIGHT' ? 'Top-down' : 'Left-right'}
-        </wa-button>
+        </lumi-button>
         <div class="legend">
           ${Object.entries(STATUS_COLORS).map(
             ([s, c]) => html`<span><span class="swatch" style="background:${c}"></span>${statusLabel(s)}</span>`,
@@ -536,89 +528,88 @@ export class BeadsGraph extends LitElement {
       <div class="replay-bar ${isFlattened ? 'flattened' : ''}">
         <div class="replay-header">
           <div class="replay-controls">
-            <wa-button
+            <lumi-button
               size="s"
-              appearance=${this.isPlaying ? 'filled' : 'outlined'}
-              variant=${this.isPlaying ? 'primary' : 'default'}
+              variant=${this.isPlaying ? 'accent' : 'tonal'}
+              icon=${this.isPlaying ? 'pause' : 'play'}
               ?disabled=${!this.timeline || isFlattened}
               @click=${this.togglePlay}
-              title=${this.isPlaying ? 'Pause replay' : 'Play replay'}
             >
-              <wa-icon slot="start" name=${this.isPlaying ? 'pause' : 'play'}></wa-icon>
               ${this.isPlaying ? 'Pause' : 'Play'}
-            </wa-button>
-            <wa-button
+            </lumi-button>
+            <lumi-icon-button
               size="s"
-              appearance="outlined"
+              variant="on-surface"
+              icon="chevronLeft"
+              aria-label="Previous commit"
               ?disabled=${!this.timeline || isFlattened || this.commitIndex <= 0}
               @click=${this.stepBackward}
-              title="Previous commit"
-            >
-              <wa-icon slot="start" name="backward-step"></wa-icon>
-            </wa-button>
-            <wa-button
+            ></lumi-icon-button>
+            <lumi-icon-button
               size="s"
-              appearance="outlined"
+              variant="on-surface"
+              icon="chevronRight"
+              aria-label="Next commit"
               ?disabled=${!this.timeline || isFlattened || (this.commitIndex >= totalCommits - 1 && this.commitIndex !== -1)}
               @click=${this.stepForward}
-              title="Next commit"
-            >
-              <wa-icon slot="start" name="forward-step"></wa-icon>
-            </wa-button>
-            <wa-button
+            ></lumi-icon-button>
+            <lumi-button
               size="s"
-              appearance="outlined"
+              variant="on-surface"
               ?disabled=${!this.timeline || isFlattened}
               @click=${this.toggleSpeed}
-              title="Playback speed"
             >
               ${this.playbackSpeed === 200 ? '4x' : this.playbackSpeed === 400 ? '2x' : '1x'}
-            </wa-button>
-            <wa-button
+            </lumi-button>
+            <lumi-button
               size="s"
-              appearance=${this.commitIndex === -1 ? 'filled' : 'outlined'}
-              variant=${this.commitIndex === -1 ? 'brand' : 'default'}
+              variant=${this.commitIndex === -1 ? 'accent' : 'on-surface'}
+              icon="undo"
               @click=${this.resetToLive}
-              title="Return to live HEAD state"
             >
-              <wa-icon slot="start" name="clock-rotate-left"></wa-icon>
               Live
-            </wa-button>
+            </lumi-button>
           </div>
 
           <div class="commit-info">
             ${isFlattened
-              ? html`<wa-badge variant="neutral" pill>Flattened history · replay unavailable</wa-badge>`
+              ? html`<lumi-badge tone="default" icon="lock">Flattened history · replay unavailable</lumi-badge>`
               : this.commitIndex === -1
                 ? html`
-                    <span class="live-badge"><span class="live-dot"></span> LIVE HEAD</span>
-                    <span class="meta">${this.timeline ? `${this.timeline.total_commits} commits in project history` : ''}</span>
+                    <lumi-badge tone="positive" icon="activity">LIVE HEAD</lumi-badge>
+                    <span>${this.timeline ? `${this.timeline.total_commits} commits in project history` : ''}</span>
                   `
                 : html`
                     <span class="commit-step">Step ${this.commitIndex + 1}/${totalCommits}</span>
                     <span class="commit-msg">${this.currentCommit?.message}</span>
-                    <span class="commit-meta">
-                      ${this.currentCommit?.date ? new Date(this.currentCommit.date).toLocaleString() : ''}
-                      · ${this.currentCommit?.committer}
+                    <span>
+                      ${formatDate(this.currentCommit?.date)} · ${this.currentCommit?.committer}
                     </span>
                   `}
           </div>
         </div>
 
         <div class="slider-container">
-          <wa-slider
+          <input
+            type="range"
+            class="scrubber focus-ring"
+            aria-label="History timeline scrubber"
             min="0"
             max=${sliderMax}
-            value=${sliderVal}
+            .value=${String(sliderVal)}
             ?disabled=${!this.timeline || isFlattened}
             @input=${this.onSliderInput}
-            @change=${this.onSliderChange}
-          ></wa-slider>
+            @change=${this.onSliderInput}
+          />
         </div>
       </div>
 
-      ${this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : nothing}
-      ${this.empty ? html`<div class="message">No issues to graph.</div>` : nothing}
+      ${this.error
+        ? html`<lumi-box margin-bottom="s">
+            <lumi-banner variant="error" heading="Graph error" description=${this.error}></lumi-banner>
+          </lumi-box>`
+        : nothing}
+      ${this.empty ? html`<div class="message"><lumi-text muted>No issues to graph.</lumi-text></div>` : nothing}
       <div id="cy"></div>
     `;
   }

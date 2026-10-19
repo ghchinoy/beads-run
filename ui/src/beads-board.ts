@@ -1,95 +1,123 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
+import { renderIcon } from '@ghchinoy/luminous-lit/components/lumi-icon';
+import '@ghchinoy/luminous-lit/components/lumi-badge';
+import '@ghchinoy/luminous-lit/components/lumi-box';
+import '@ghchinoy/luminous-lit/components/lumi-flex';
+import '@ghchinoy/luminous-lit/components/lumi-text';
 
 import type { ListedIssue } from './api';
 import {
   IssueSelectEvent,
   STATUSES,
-  priorityVariant,
+  priorityTone,
   statusColor,
   statusLabel,
+  statusTone,
   typeIcon,
 } from './presentation';
 
 /** Kanban board: one column per bd status. Read-only. */
 @customElement('beads-board')
 export class BeadsBoard extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-      height: 100%;
-    }
-    .board {
-      display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(220px, 1fr);
-      gap: var(--wa-space-m);
-      height: 100%;
-      overflow-x: auto;
-    }
-    .column {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      background: var(--wa-color-surface-lowered);
-      border-radius: var(--wa-border-radius-m);
-      border-top: 4px solid var(--column-color);
-    }
-    .column header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: var(--wa-space-s) var(--wa-space-m);
-      font-weight: var(--wa-font-weight-semibold);
-      text-transform: capitalize;
-    }
-    .cards {
-      display: flex;
-      flex-direction: column;
-      gap: var(--wa-space-xs);
-      padding: 0 var(--wa-space-s) var(--wa-space-s);
-      overflow-y: auto;
-    }
-    .card {
-      background: var(--wa-color-surface-default);
-      border: 1px solid var(--wa-color-surface-border);
-      border-radius: var(--wa-border-radius-s);
-      padding: var(--wa-space-xs) var(--wa-space-s);
-      cursor: pointer;
-      font-size: var(--wa-font-size-s);
-    }
-    .card:hover,
-    .card:focus-visible {
-      border-color: var(--wa-color-brand-50);
-      outline: none;
-    }
-    .card.selected {
-      border-color: var(--wa-color-brand-50);
-      box-shadow: var(--wa-shadow-s);
-    }
-    .meta {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-2xs);
-      margin-bottom: var(--wa-space-3xs);
-      color: var(--wa-color-text-quiet);
-    }
-    .meta .spacer {
-      flex: 1;
-    }
-    .assignee {
-      color: var(--wa-color-text-quiet);
-      font-size: var(--wa-font-size-xs);
-      margin-top: var(--wa-space-3xs);
-    }
-    .empty {
-      color: var(--wa-color-text-quiet);
-      font-size: var(--wa-font-size-s);
-      padding: var(--wa-space-s);
-      text-align: center;
-    }
-  `;
+  static override styles = [
+    lumiBase,
+    lumiFocusRing,
+    lumiStateLayer,
+    css`
+      :host {
+        display: block;
+        height: 100%;
+      }
+      .board {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(250px, 1fr);
+        gap: var(--lumi-space-m);
+        height: 100%;
+        overflow-x: auto;
+        padding-bottom: var(--lumi-space-xs);
+      }
+      .column {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--lumi-sys-color-surface-container-low);
+        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        border-radius: var(--lumi-radius-l);
+        border-top: 4px solid var(--column-color);
+      }
+      .column header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: var(--lumi-space-m);
+        text-transform: capitalize;
+        ${lumiType('body-medium-emphasized')}
+      }
+      .cards {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lumi-space-s);
+        padding: 0 var(--lumi-space-s) var(--lumi-space-m);
+        overflow-y: auto;
+        flex: 1;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lumi-space-xs);
+        background: var(--lumi-sys-color-surface-bright);
+        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        border-radius: var(--lumi-radius-m);
+        padding: var(--lumi-space-m);
+        cursor: pointer;
+        text-align: start;
+        width: 100%;
+        font: inherit;
+        color: var(--lumi-sys-color-on-surface);
+        transition: border-color 150ms ease, box-shadow 150ms ease;
+      }
+      .card:hover {
+        border-color: var(--lumi-sys-color-primary);
+      }
+      .card.selected {
+        border-color: var(--lumi-sys-color-primary);
+        box-shadow: var(--lumi-sys-elevation-level1);
+        background: var(--lumi-sys-color-primary-container);
+        color: var(--lumi-sys-color-on-primary-container);
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-xs);
+        color: var(--lumi-text-muted);
+        width: 100%;
+      }
+      .id {
+        ${lumiType('caption')}
+        font-family: var(--lumi-font-code);
+      }
+      .meta .spacer {
+        flex: 1;
+      }
+      .title {
+        ${lumiType('body-small-emphasized')}
+      }
+      .assignee {
+        ${lumiType('caption')}
+        color: var(--lumi-text-muted);
+      }
+      .empty {
+        ${lumiType('body-small')}
+        color: var(--lumi-text-muted);
+        padding: var(--lumi-space-l);
+        text-align: center;
+      }
+    `,
+  ];
 
   @property({ attribute: false }) issues: ListedIssue[] = [];
   @property() selectedId = '';
@@ -102,27 +130,24 @@ export class BeadsBoard extends LitElement {
 
   private renderCard(issue: ListedIssue) {
     return html`
-      <div
-        class="card ${issue.id === this.selectedId ? 'selected' : ''}"
-        tabindex="0"
+      <button
+        type="button"
+        class="card state-layer focus-ring ${issue.id === this.selectedId ? 'selected' : ''}"
         @click=${() => this.select(issue.id)}
-        @keydown=${(e: KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') this.select(issue.id);
-        }}
       >
         <div class="meta">
-          <wa-icon name=${typeIcon(issue.issue_type)}></wa-icon>
-          <span>${issue.id}</span>
+          ${renderIcon(typeIcon(issue.issue_type), 'xs')}
+          <span class="id">${issue.id}</span>
           <span class="spacer"></span>
-          <wa-badge variant=${priorityVariant(issue.priority)} pill>P${issue.priority}</wa-badge>
+          <lumi-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lumi-badge>
         </div>
-        <div>${issue.title}</div>
+        <div class="title">${issue.title}</div>
         ${issue.assignee ? html`<div class="assignee">${issue.assignee}</div>` : nothing}
-      </div>
+      </button>
     `;
   }
 
-  render() {
+  override render() {
     const columns = STATUSES.filter((s) => s !== 'closed' || this.showClosed);
     const byStatus = new Map<string, ListedIssue[]>(columns.map((s) => [s, []]));
     for (const issue of this.issues) byStatus.get(issue.status)?.push(issue);
@@ -137,12 +162,12 @@ export class BeadsBoard extends LitElement {
             <section class="column" style="--column-color: ${statusColor(status)}">
               <header>
                 <span>${statusLabel(status)}</span>
-                <wa-badge variant="neutral" pill>${list.length}</wa-badge>
+                <lumi-badge tone=${statusTone(status)}>${list.length}</lumi-badge>
               </header>
               <div class="cards">
                 ${list.length
                   ? repeat(list, (i) => i.id, (i) => this.renderCard(i))
-                  : html`<div class="empty">None</div>`}
+                  : html`<div class="empty">No issues</div>`}
               </div>
             </section>
           `;

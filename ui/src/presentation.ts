@@ -1,53 +1,56 @@
-// Shared presentation helpers: badge variants, icons, and colors for bd
-// statuses, priorities, and issue types.
+// Shared presentation helpers: badge tones, icons, date formatting, and colors
+// for bd statuses, priorities, and issue types.
 
-export type Variant = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
+import type { LumiBadgeTone } from '@ghchinoy/luminous-lit/components/lumi-badge';
+import type { LumiIconName } from '@ghchinoy/luminous-lit/components/lumi-icon';
 
 /** Columns of the Kanban board, in display order. */
 export const STATUSES = ['open', 'in_progress', 'blocked', 'deferred', 'closed'] as const;
 
-export function statusVariant(status: string): Variant {
+export function statusTone(status: string): LumiBadgeTone {
   switch (status) {
     case 'open':
-      return 'success';
+      return 'positive';
     case 'in_progress':
-      return 'brand';
+      return 'accent';
     case 'blocked':
-      return 'danger';
+      return 'error';
     case 'deferred':
       return 'warning';
     default:
-      return 'neutral';
+      return 'default';
   }
 }
 
-export function priorityVariant(priority: number): Variant {
+export function priorityTone(priority: number): LumiBadgeTone {
   switch (priority) {
     case 0:
-      return 'danger';
+      return 'error';
     case 1:
       return 'warning';
     case 2:
-      return 'brand';
+      return 'accent';
     default:
-      return 'neutral';
+      return 'default';
   }
 }
 
-export function typeIcon(issueType: string): string {
+export function typeIcon(issueType: string): LumiIconName {
   switch (issueType.toLowerCase()) {
     case 'bug':
-      return 'bug';
+      return 'flag';
     case 'epic':
-      return 'layer-group';
+      return 'layers';
     case 'feature':
-      return 'star';
+      return 'spark';
     case 'task':
-      return 'square-check';
+      return 'checkBox';
     case 'chore':
-      return 'wrench';
+      return 'settingsAlt';
+    case 'decision':
+      return 'compass';
     default:
-      return 'circle-dot';
+      return 'target';
   }
 }
 
@@ -55,9 +58,24 @@ export function statusLabel(status: string): string {
   return status.replace(/_/g, ' ');
 }
 
+const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+export function formatDate(value?: string): string {
+  if (!value) return '';
+  const ts = Date.parse(value);
+  if (Number.isNaN(ts)) return value;
+  return DATE_FORMATTER.format(new Date(ts));
+}
+
 /**
  * Literal colors for canvas-based renderers (Cytoscape, ECharts) that cannot
- * resolve CSS custom properties.
+ * resolve CSS custom properties directly inside canvas styles.
  */
 export const STATUS_COLORS: Record<string, string> = {
   open: '#16a34a',

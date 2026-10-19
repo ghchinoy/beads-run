@@ -11,6 +11,7 @@ ARG DOLT_VERSION=v2.4.0
 FROM node:${NODE_VERSION}-alpine AS ui-builder
 WORKDIR /ui
 COPY ui/package*.json ./
+COPY ui/vendor ./vendor
 RUN npm ci
 COPY ui/ ./
 RUN npm run build

@@ -1,13 +1,19 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
+import { renderIcon } from '@ghchinoy/luminous-lit/components/lumi-icon';
+import '@ghchinoy/luminous-lit/components/lumi-badge';
+import '@ghchinoy/luminous-lit/components/lumi-icon-button';
+import '@ghchinoy/luminous-lit/components/lumi-text';
 
 import type { ListedIssue } from './api';
 import {
   IssueSelectEvent,
-  priorityVariant,
+  PRIORITY_COLORS,
+  priorityTone,
   statusLabel,
-  statusVariant,
+  statusTone,
   typeIcon,
 } from './presentation';
 
@@ -38,54 +44,88 @@ export function buildTree(issues: ListedIssue[]): TreeNode[] {
 /** Hierarchical (parent/child) view of issues. */
 @customElement('beads-tree')
 export class BeadsTree extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
-    wa-tree-item::part(label) {
-      display: flex;
-      flex: 1;
-      min-width: 0;
-    }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      width: 100%;
-      gap: var(--wa-space-m);
-      padding: var(--wa-space-3xs) 0;
-    }
-    .title {
-      display: flex;
-      align-items: center;
-      gap: var(--wa-space-xs);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .badges {
-      display: flex;
-      gap: var(--wa-space-3xs);
-      flex-shrink: 0;
-    }
-    wa-tree-item::part(base) {
-      border-left: 3px solid transparent;
-      padding-left: var(--wa-space-3xs);
-    }
-    wa-tree-item.p0::part(base) {
-      border-left-color: var(--wa-color-danger-50);
-    }
-    wa-tree-item.p1::part(base) {
-      border-left-color: var(--wa-color-warning-50);
-    }
-    wa-tree-item.p2::part(base) {
-      border-left-color: var(--wa-color-brand-50);
-    }
-    wa-tree-item.p3::part(base),
-    wa-tree-item.p4::part(base) {
-      border-left-color: var(--wa-color-neutral-80);
-    }
-  `;
+  static override styles = [
+    lumiBase,
+    lumiFocusRing,
+    lumiStateLayer,
+    css`
+      :host {
+        display: block;
+      }
+      ul.tree,
+      ul.group {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      ul.group {
+        padding-inline-start: var(--lumi-space-l);
+        border-inline-start: 1px dashed var(--lumi-sys-color-on-surface-low);
+        margin-inline-start: var(--lumi-space-m);
+      }
+      .tree-node {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-xs);
+        margin-block: 2px;
+      }
+      .toggle-spacer {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        gap: var(--lumi-space-m);
+        padding: var(--lumi-space-xs) var(--lumi-space-m);
+        border-radius: var(--lumi-radius-m);
+        border: 1px solid transparent;
+        border-inline-start: 3px solid var(--priority-color, transparent);
+        background: transparent;
+        color: var(--lumi-sys-color-on-surface);
+        font: inherit;
+        cursor: pointer;
+        text-align: start;
+      }
+      .row.selected {
+        background: var(--lumi-sys-color-primary-container);
+        color: var(--lumi-sys-color-on-primary-container);
+        border-color: var(--lumi-sys-color-primary);
+      }
+      .title {
+        display: flex;
+        align-items: center;
+        gap: var(--lumi-space-s);
+        min-width: 0;
+        overflow: hidden;
+      }
+      .id {
+        ${lumiType('body-small-emphasized')}
+        font-family: var(--lumi-font-code);
+        flex-shrink: 0;
+      }
+      .summary {
+        ${lumiType('body-medium')}
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .badges {
+        display: flex;
+        gap: var(--lumi-space-xs);
+        flex-shrink: 0;
+        align-items: center;
+      }
+      .empty {
+        padding: var(--lumi-space-xl);
+        text-align: center;
+      }
+    `,
+  ];
 
   @property({ attribute: false }) issues: ListedIssue[] = [];
   @property() selectedId = '';
@@ -96,7 +136,7 @@ export class BeadsTree extends LitElement {
    */
   @state() private expanded = new Set<string>();
 
-  protected willUpdate(changed: PropertyValues<this>) {
+  protected override willUpdate(changed: PropertyValues<this>) {
     // Reveal the selected issue (e.g. from a shared link or another view).
     if ((changed.has('selectedId') || changed.has('issues')) && this.selectedId) {
       const parents = new Map(this.issues.map((i) => [i.id, i.parent]));
@@ -106,57 +146,74 @@ export class BeadsTree extends LitElement {
     }
   }
 
-  private onToggle(e: Event, expand: boolean) {
-    const item = e.target as HTMLElement;
-    const id = item.dataset.issueId;
-    if (!id) return;
+  private toggleExpand(id: string, e: Event) {
+    e.stopPropagation();
     const next = new Set(this.expanded);
-    if (expand) next.add(id);
-    else next.delete(id);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
     this.expanded = next;
   }
 
-  private onSelectionChange(e: CustomEvent<{ selection: HTMLElement[] }>) {
-    const id = e.detail.selection[0]?.dataset.issueId;
-    if (id && id !== this.selectedId) this.dispatchEvent(new IssueSelectEvent(id));
+  private selectIssue(id: string) {
+    if (id !== this.selectedId) {
+      this.dispatchEvent(new IssueSelectEvent(id));
+    }
   }
 
   private renderNode(node: TreeNode): unknown {
     const { issue } = node;
+    const hasChildren = node.children.length > 0;
+    const isExpanded = this.expanded.has(issue.id);
+    const isSelected = issue.id === this.selectedId;
+    const priorityColor = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS[3];
+
     return html`
-      <wa-tree-item
-        data-issue-id=${issue.id}
-        class="p${issue.priority}"
-        ?expanded=${this.expanded.has(issue.id)}
-        ?selected=${issue.id === this.selectedId}
-      >
-        <div class="row">
-          <div class="title">
-            <wa-icon name=${typeIcon(issue.issue_type)}></wa-icon>
-            <strong>${issue.id}</strong> ${issue.title}
-          </div>
-          <div class="badges">
-            <wa-badge variant=${statusVariant(issue.status)} pill>${statusLabel(issue.status)}</wa-badge>
-            <wa-badge variant=${priorityVariant(issue.priority)} pill>P${issue.priority}</wa-badge>
-          </div>
+      <li role="treeitem" aria-expanded=${hasChildren ? String(isExpanded) : nothing} aria-selected=${String(isSelected)}>
+        <div class="tree-node">
+          ${hasChildren
+            ? html`<lumi-icon-button
+                size="xs"
+                variant="on-surface-variant"
+                icon=${isExpanded ? 'chevronDown' : 'chevronRight'}
+                aria-label=${isExpanded ? `Collapse ${issue.id}` : `Expand ${issue.id}`}
+                @click=${(e: Event) => this.toggleExpand(issue.id, e)}
+              ></lumi-icon-button>`
+            : html`<span class="toggle-spacer"></span>`}
+          <button
+            type="button"
+            class="row state-layer focus-ring ${isSelected ? 'selected' : ''}"
+            style="--priority-color: ${priorityColor}"
+            @click=${() => this.selectIssue(issue.id)}
+          >
+            <div class="title">
+              ${renderIcon(typeIcon(issue.issue_type), 'xs')}
+              <span class="id">${issue.id}</span>
+              <span class="summary">${issue.title}</span>
+            </div>
+            <div class="badges">
+              <lumi-badge tone=${statusTone(issue.status)}>${statusLabel(issue.status)}</lumi-badge>
+              <lumi-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lumi-badge>
+            </div>
+          </button>
         </div>
-        ${node.children.length
-          ? repeat(node.children, (c) => c.issue.id, (c) => this.renderNode(c))
+        ${hasChildren && isExpanded
+          ? html`<ul class="group" role="group">
+              ${repeat(node.children, (c) => c.issue.id, (c) => this.renderNode(c))}
+            </ul>`
           : nothing}
-      </wa-tree-item>
+      </li>
     `;
   }
 
-  render() {
+  override render() {
     const roots = buildTree(this.issues);
+    if (!roots.length) {
+      return html`<div class="empty"><lumi-text muted>No issues found.</lumi-text></div>`;
+    }
     return html`
-      <wa-tree
-        @wa-selection-change=${this.onSelectionChange}
-        @wa-expand=${(e: Event) => this.onToggle(e, true)}
-        @wa-collapse=${(e: Event) => this.onToggle(e, false)}
-      >
+      <ul class="tree" role="tree" aria-label="Project issues">
         ${repeat(roots, (n) => n.issue.id, (n) => this.renderNode(n))}
-      </wa-tree>
+      </ul>
     `;
   }
 }

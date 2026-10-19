@@ -1,5 +1,13 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
+import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
+import '@ghchinoy/luminous-lit/components/lumi-badge';
+import '@ghchinoy/luminous-lit/components/lumi-banner';
+import '@ghchinoy/luminous-lit/components/lumi-box';
+import '@ghchinoy/luminous-lit/components/lumi-flex';
+import '@ghchinoy/luminous-lit/components/lumi-progress-bar';
+import '@ghchinoy/luminous-lit/components/lumi-text';
+
 import * as echarts from 'echarts/core';
 import { BarChart, CustomChart, LineChart } from 'echarts/charts';
 import {
@@ -60,46 +68,59 @@ export function throughput(issues: ListedIssue[], days: number, now = Date.now()
  */
 @customElement('beads-timeline')
 export class BeadsTimeline extends LitElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
-    section {
-      margin-bottom: var(--wa-space-xl);
-    }
-    h3 {
-      margin: 0 0 var(--wa-space-s);
-    }
-    .epic {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 160px max-content;
-      align-items: center;
-      gap: var(--wa-space-s);
-      padding: var(--wa-space-2xs) 0;
-      cursor: pointer;
-      font-size: var(--wa-font-size-s);
-    }
-    .epic:hover .name {
-      color: var(--wa-color-text-link);
-    }
-    .name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .count {
-      color: var(--wa-color-text-quiet);
-      font-variant-numeric: tabular-nums;
-    }
-    .chart {
-      width: 100%;
-      height: 320px;
-    }
-    .quiet {
-      color: var(--wa-color-text-quiet);
-      font-size: var(--wa-font-size-s);
-    }
-  `;
+  static override styles = [
+    lumiBase,
+    lumiFocusRing,
+    lumiStateLayer,
+    css`
+      :host {
+        display: block;
+      }
+      section {
+        margin-bottom: var(--lumi-space-xxl);
+      }
+      .epic {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 180px max-content;
+        align-items: center;
+        gap: var(--lumi-space-m);
+        padding: var(--lumi-space-xs) var(--lumi-space-s);
+        border-radius: var(--lumi-radius-m);
+        cursor: pointer;
+        border: none;
+        background: transparent;
+        color: var(--lumi-sys-color-on-surface);
+        width: 100%;
+        text-align: start;
+        font: inherit;
+      }
+      .epic:hover .name {
+        color: var(--lumi-sys-color-primary);
+      }
+      .name {
+        ${lumiType('body-small')}
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .id {
+        ${lumiType('body-small-emphasized')}
+        font-family: var(--lumi-font-code);
+      }
+      .count {
+        ${lumiType('body-small')}
+        color: var(--lumi-text-muted);
+        font-variant-numeric: tabular-nums;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lumi-space-xs);
+      }
+      .chart {
+        width: 100%;
+        height: 320px;
+      }
+    `,
+  ];
 
   @property() projectId = '';
   @property({ type: Number }) refreshKey = 0;
@@ -118,12 +139,12 @@ export class BeadsTimeline extends LitElement {
     this.flow?.resize();
   });
 
-  connectedCallback() {
+  override connectedCallback() {
     super.connectedCallback();
     this.resizeObserver.observe(this);
   }
 
-  disconnectedCallback() {
+  override disconnectedCallback() {
     super.disconnectedCallback();
     this.resizeObserver.disconnect();
     this.gantt?.dispose();
@@ -132,7 +153,7 @@ export class BeadsTimeline extends LitElement {
   }
 
   // Untyped so private @state fields can be checked too.
-  protected updated(changed: PropertyValues) {
+  protected override updated(changed: PropertyValues) {
     if (changed.has('projectId') || changed.has('refreshKey')) void this.load();
     if (changed.has('issues')) this.drawCharts();
   }
@@ -270,41 +291,51 @@ export class BeadsTimeline extends LitElement {
     );
   }
 
-  render() {
+  override render() {
     return html`
-      ${this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : nothing}
+      ${this.error
+        ? html`<lumi-box margin-bottom="m">
+            <lumi-banner variant="error" heading="Failed to load timeline" description=${this.error}></lumi-banner>
+          </lumi-box>`
+        : nothing}
       <section>
-        <h3>Epic progress</h3>
+        <lumi-text variant="headline-small" heading="3" block margin-bottom="s">Epic progress</lumi-text>
         ${this.epics.length
           ? this.epics.map(
               (e) => html`
-                <div class="epic" @click=${() => this.dispatchEvent(new IssueSelectEvent(e.epic.id))}>
-                  <span class="name"><strong>${e.epic.id}</strong> ${e.epic.title}</span>
-                  <wa-progress-bar
+                <button
+                  type="button"
+                  class="epic state-layer focus-ring"
+                  @click=${() => this.dispatchEvent(new IssueSelectEvent(e.epic.id))}
+                >
+                  <span class="name"><span class="id">${e.epic.id}</span> ${e.epic.title}</span>
+                  <lumi-progress-bar
                     value=${e.total_children ? (100 * e.closed_children) / e.total_children : 0}
                     label="${e.epic.id} progress"
-                  ></wa-progress-bar>
+                  ></lumi-progress-bar>
                   <span class="count">
                     ${e.closed_children}/${e.total_children}
                     ${e.eligible_for_close && e.epic.status !== 'closed'
-                      ? html`<wa-badge variant="success" pill>ready to close</wa-badge>`
+                      ? html`<lumi-badge tone="positive" icon="checkCircle">ready to close</lumi-badge>`
                       : nothing}
                   </span>
-                </div>
+                </button>
               `,
             )
-          : html`<div class="quiet">No open epics.</div>`}
+          : html`<lumi-text variant="body-small" muted>No open epics.</lumi-text>`}
       </section>
       <section>
-        <h3>Throughput (last ${THROUGHPUT_DAYS} days)</h3>
+        <lumi-text variant="headline-small" heading="3" block margin-bottom="s">
+          Throughput (last ${THROUGHPUT_DAYS} days)
+        </lumi-text>
         <div id="throughput" class="chart"></div>
       </section>
       <section>
-        <h3>Timeline</h3>
-        <div class="quiet">
+        <lumi-text variant="headline-small" heading="3" block margin-bottom="xs">Timeline</lumi-text>
+        <lumi-text variant="body-small" muted block margin-bottom="s">
           Most recently updated ${MAX_GANTT_ROWS} issues. Faint = waiting (created → started), solid = in
           progress (started → closed or now).
-        </div>
+        </lumi-text>
         <div id="gantt" class="chart"></div>
       </section>
     `;
