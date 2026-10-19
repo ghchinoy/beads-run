@@ -4,14 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 // idPattern matches acceptable project and issue IDs. Requiring a leading
 // alphanumeric rejects ".", "..", and anything bd could parse as a flag.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// commitHashPattern matches Dolt 32-character lowercase alphanumeric hashes.
+var commitHashPattern = regexp.MustCompile(`^[a-z0-9]{32}$`)
 
 // openStatuses is the filter used by the default (non-"all") issue views.
 const openStatuses = "open,in_progress,blocked,deferred"
@@ -37,6 +42,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project_id}/epics", s.bdHandler("epic", "status", "--json"))
 	mux.HandleFunc("GET /api/projects/{project_id}/status", s.bdHandler("status", "--json"))
 	mux.HandleFunc("GET /api/projects/{project_id}/graph", s.handleGraph)
+	mux.HandleFunc("GET /api/projects/{project_id}/timeline", s.handleTimeline)
 	mux.HandleFunc("POST /api/projects/{project_id}/sync", s.handleSync)
 	mux.Handle("GET /", http.FileServer(http.Dir(s.uiDir)))
 	return mux
@@ -95,13 +101,17 @@ func (s *server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
-	args := []string{"list", "--status", openStatuses, "--limit", "0", "--json"}
-	if r.URL.Query().Get("all") == "true" {
-		args = []string{"list", "--all", "--limit", "0", "--json"}
-	}
 	projectID, ok := s.resolveProject(w, r)
 	if !ok {
 		return
+	}
+	if asOf := r.URL.Query().Get("as_of"); asOf != "" {
+		s.handleGraphAsOf(w, r, projectID, asOf)
+		return
+	}
+	args := []string{"list", "--status", openStatuses, "--limit", "0", "--json"}
+	if r.URL.Query().Get("all") == "true" {
+		args = []string{"list", "--all", "--limit", "0", "--json"}
 	}
 	out, err := s.run(r.Context(), projectID, args...)
 	if err != nil {
@@ -115,6 +125,166 @@ func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
+}
+
+func (s *server) handleGraphAsOf(w http.ResponseWriter, r *http.Request, projectID, asOf string) {
+	if !commitHashPattern.MatchString(asOf) {
+		writeError(r.Context(), w, http.StatusBadRequest, "invalid as_of commit hash")
+		return
+	}
+	issuesSQL := fmt.Sprintf("SELECT id, title, status, priority, issue_type, assignee FROM issues AS OF '%s';", asOf)
+	out, err := s.run(r.Context(), projectID, "sql", "--json", "-q", issuesSQL)
+	if err != nil {
+		if isTableNotFound(err, "issues") {
+			writeJSON(r.Context(), w, http.StatusOK, issueGraph{Nodes: []graphNode{}, Edges: []graphEdge{}})
+			return
+		}
+		writeBdFailure(r.Context(), w, projectID, err)
+		return
+	}
+
+	type sqlIssue struct {
+		ID        string  `json:"id"`
+		Title     string  `json:"title"`
+		Status    string  `json:"status"`
+		Priority  int     `json:"priority"`
+		IssueType string  `json:"issue_type"`
+		Assignee  *string `json:"assignee"`
+	}
+	var issueEnv struct {
+		Data []sqlIssue `json:"data"`
+	}
+	if err := json.Unmarshal(out, &issueEnv); err != nil {
+		slog.ErrorContext(r.Context(), "decoding as_of issues", "error", err)
+		writeError(r.Context(), w, http.StatusBadGateway, "unexpected bd output")
+		return
+	}
+
+	issues := make([]issue, len(issueEnv.Data))
+	issueMap := make(map[string]*issue, len(issueEnv.Data))
+	for i, si := range issueEnv.Data {
+		assignee := ""
+		if si.Assignee != nil {
+			assignee = *si.Assignee
+		}
+		issues[i] = issue{
+			ID:        si.ID,
+			Title:     si.Title,
+			Status:    si.Status,
+			Priority:  si.Priority,
+			IssueType: si.IssueType,
+			Assignee:  assignee,
+		}
+		issueMap[si.ID] = &issues[i]
+	}
+
+	depsSQL := fmt.Sprintf("SELECT * FROM dependencies AS OF '%s';", asOf)
+	depsOut, depsErr := s.run(r.Context(), projectID, "sql", "--json", "-q", depsSQL)
+	if depsErr == nil {
+		type rawDep struct {
+			IssueID          string  `json:"issue_id"`
+			DependsOnIssueID *string `json:"depends_on_issue_id"`
+			DependsOnID      *string `json:"depends_on_id"`
+			Type             string  `json:"type"`
+		}
+		var depsEnv struct {
+			Data []rawDep `json:"data"`
+		}
+		if err := json.Unmarshal(depsOut, &depsEnv); err == nil {
+			for _, dep := range depsEnv.Data {
+				targetID := ""
+				if dep.DependsOnIssueID != nil && *dep.DependsOnIssueID != "" {
+					targetID = *dep.DependsOnIssueID
+				} else if dep.DependsOnID != nil && *dep.DependsOnID != "" {
+					targetID = *dep.DependsOnID
+				}
+				if targetID == "" {
+					continue
+				}
+				is, ok := issueMap[dep.IssueID]
+				if !ok {
+					continue
+				}
+				if dep.Type == depParentChild {
+					is.Parent = targetID
+				} else {
+					is.Dependencies = append(is.Dependencies, issueDependency{
+						IssueID:     dep.IssueID,
+						DependsOnID: targetID,
+						Type:        dep.Type,
+					})
+				}
+			}
+		}
+	}
+
+	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
+}
+
+type commitEntry struct {
+	Hash      string `json:"hash"`
+	Committer string `json:"committer"`
+	Message   string `json:"message"`
+	Date      string `json:"date"`
+}
+
+type projectTimeline struct {
+	Flattened    bool          `json:"flattened"`
+	TotalCommits int           `json:"total_commits"`
+	Commits      []commitEntry `json:"commits"`
+}
+
+func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
+	projectID, ok := s.resolveProject(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.run(r.Context(), projectID, "sql", "--json", "-q",
+		"SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;")
+	if err != nil {
+		writeBdFailure(r.Context(), w, projectID, err)
+		return
+	}
+
+	var env struct {
+		Data []struct {
+			CommitHash string `json:"commit_hash"`
+			Committer  string `json:"committer"`
+			Message    string `json:"message"`
+			Date       string `json:"date"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &env); err != nil {
+		slog.ErrorContext(r.Context(), "decoding dolt_log", "error", err)
+		writeError(r.Context(), w, http.StatusBadGateway, "unexpected bd output")
+		return
+	}
+
+	commits := make([]commitEntry, len(env.Data))
+	for i, c := range env.Data {
+		commits[i] = commitEntry{
+			Hash:      c.CommitHash,
+			Committer: c.Committer,
+			Message:   c.Message,
+			Date:      c.Date,
+		}
+	}
+
+	timeline := projectTimeline{
+		Flattened:    len(commits) <= 1,
+		TotalCommits: len(commits),
+		Commits:      commits,
+	}
+	writeJSON(r.Context(), w, http.StatusOK, timeline)
+}
+
+func isTableNotFound(err error, table string) bool {
+	var bdErr *bdError
+	if errors.As(err, &bdErr) {
+		needle := "table not found: " + table
+		return strings.Contains(bdErr.EnvelopeError(), needle) || strings.Contains(bdErr.Stderr, needle)
+	}
+	return false
 }
 
 // handleSync runs one `bd sync` cycle (pull, conflict check, push) and maps

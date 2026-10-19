@@ -79,6 +79,19 @@ export interface GraphEdgeData {
   type: string;
 }
 
+export interface ProjectCommit {
+  hash: string;
+  message: string;
+  committer: string;
+  date: string;
+}
+
+export interface ProjectTimeline {
+  flattened: boolean;
+  total_commits: number;
+  commits: ProjectCommit[];
+}
+
 /** bd's JSON envelope (BD_JSON_ENVELOPE=1). */
 interface Envelope<T> {
   data: T;
@@ -124,8 +137,16 @@ export async function fetchIssue(projectId: string, issueId: string): Promise<Is
   return env.data?.[0] ?? null;
 }
 
-export async function fetchGraph(projectId: string, all: boolean): Promise<IssueGraph> {
-  return getJSON<IssueGraph>(projectPath(projectId, `graph${all ? '?all=true' : ''}`));
+export async function fetchGraph(projectId: string, all: boolean, asOf?: string): Promise<IssueGraph> {
+  const params = new URLSearchParams();
+  if (all) params.set('all', 'true');
+  if (asOf) params.set('as_of', asOf);
+  const q = params.toString();
+  return getJSON<IssueGraph>(projectPath(projectId, `graph${q ? `?${q}` : ''}`));
+}
+
+export async function fetchTimeline(projectId: string): Promise<ProjectTimeline> {
+  return getJSON<ProjectTimeline>(projectPath(projectId, 'timeline'));
 }
 
 export async function fetchEpics(projectId: string): Promise<EpicStatus[]> {

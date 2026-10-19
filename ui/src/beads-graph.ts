@@ -3,8 +3,9 @@ import { customElement, property, query, state } from 'lit/decorators.js';
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from 'cytoscape';
 import elk from 'cytoscape-elk';
 
-import { fetchGraph, type IssueGraph } from './api';
+import { fetchGraph, fetchTimeline, type IssueGraph, type ProjectCommit, type ProjectTimeline } from './api';
 import { IssueSelectEvent, STATUS_COLORS, statusColor, statusLabel } from './presentation';
+import '@awesome.me/webawesome/dist/components/slider/slider.js';
 
 cytoscape.use(elk);
 
@@ -158,6 +159,83 @@ export class BeadsGraph extends LitElement {
       border-radius: var(--wa-border-radius-m);
       background: var(--wa-color-surface-default);
     }
+    .replay-bar {
+      display: flex;
+      flex-direction: column;
+      gap: var(--wa-space-xs);
+      background: var(--wa-color-surface-raised, #f8fafc);
+      border: 1px solid var(--wa-color-surface-border, #e2e8f0);
+      border-radius: var(--wa-border-radius-m, 6px);
+      padding: var(--wa-space-xs) var(--wa-space-m);
+      margin-bottom: var(--wa-space-s);
+    }
+    .replay-bar.flattened {
+      opacity: 0.55;
+      background: var(--wa-color-surface-lowered, #f1f5f9);
+    }
+    .replay-header {
+      display: flex;
+      align-items: center;
+      gap: var(--wa-space-m);
+      flex-wrap: wrap;
+    }
+    .replay-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--wa-space-2xs);
+    }
+    .slider-container {
+      width: 100%;
+      padding: 0 var(--wa-space-2xs);
+    }
+    .commit-info {
+      display: flex;
+      align-items: center;
+      gap: var(--wa-space-s);
+      font-size: var(--wa-font-size-xs, 12px);
+      color: var(--wa-color-text-quiet, #64748b);
+      flex-wrap: wrap;
+      flex: 1;
+    }
+    .commit-step {
+      font-weight: 600;
+      color: var(--wa-color-text-normal, #0f172a);
+      font-variant-numeric: tabular-nums;
+    }
+    .commit-msg {
+      font-family: var(--wa-font-family-mono, monospace);
+      color: var(--wa-color-text-link, #0284c7);
+      background: var(--wa-color-surface-default, #ffffff);
+      border: 1px solid var(--wa-color-surface-border, #e2e8f0);
+      padding: 2px 8px;
+      border-radius: 4px;
+      max-width: 480px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .commit-meta {
+      color: var(--wa-color-text-quiet, #64748b);
+      font-size: var(--wa-font-size-2xs, 11px);
+    }
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: #16a34a;
+      font-size: var(--wa-font-size-xs, 12px);
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #16a34a;
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
+    }
+    .meta {
+      color: var(--wa-color-text-quiet, #64748b);
+    }
     .message {
       color: var(--wa-color-text-quiet);
       padding: var(--wa-space-m);
@@ -173,12 +251,18 @@ export class BeadsGraph extends LitElement {
   @state() private error = '';
   @state() private empty = false;
   @state() private direction: Direction = 'RIGHT';
+  @state() private timeline: ProjectTimeline | null = null;
+  @state() private commitIndex = -1;
+  @state() private isPlaying = false;
+  @state() private playbackSpeed = 600;
 
   @query('#cy') private container!: HTMLDivElement;
 
   private cy?: Core;
   private lastTopology = '';
   private resizeObserver = new ResizeObserver(() => this.cy?.resize());
+  private playTimer?: number;
+  private activeRequest = 0;
 
   firstUpdated() {
     this.resizeObserver.observe(this.container);
@@ -186,6 +270,7 @@ export class BeadsGraph extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.pause();
     this.resizeObserver.disconnect();
     this.cy?.destroy();
     this.cy = undefined;
@@ -193,21 +278,143 @@ export class BeadsGraph extends LitElement {
   }
 
   protected updated(changed: PropertyValues<this>) {
+    if (changed.has('projectId')) {
+      this.pause();
+      this.commitIndex = -1;
+      this.timeline = null;
+    }
     if (changed.has('projectId') || changed.has('showAll') || changed.has('refreshKey')) {
       void this.load(changed.has('projectId') || changed.has('showAll'));
     }
     if (changed.has('selectedId')) this.highlightSelected();
   }
 
+  private get currentCommit(): ProjectCommit | null {
+    if (!this.timeline || this.commitIndex < 0 || this.commitIndex >= this.timeline.commits.length) {
+      return null;
+    }
+    return this.timeline.commits[this.commitIndex];
+  }
+
   private async load(reset: boolean) {
     if (!this.projectId) return;
     try {
-      const graph = await fetchGraph(this.projectId, this.showAll);
+      const [timeline, graph] = await Promise.all([
+        fetchTimeline(this.projectId).catch((err) => {
+          console.warn('Failed to fetch timeline:', err);
+          return null;
+        }),
+        this.commitIndex === -1
+          ? fetchGraph(this.projectId, this.showAll)
+          : fetchGraph(this.projectId, true, this.timeline?.commits[this.commitIndex]?.hash),
+      ]);
+      this.timeline = timeline;
       this.error = '';
       this.empty = graph.nodes.length === 0;
       this.render_(graph, reset);
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  private async goToCommit(index: number) {
+    if (!this.timeline || this.timeline.flattened || index < 0 || index >= this.timeline.commits.length) {
+      return;
+    }
+    this.commitIndex = index;
+    const reqId = ++this.activeRequest;
+    const hash = this.timeline.commits[index].hash;
+    try {
+      const graph = await fetchGraph(this.projectId, true, hash);
+      if (reqId !== this.activeRequest) return;
+      this.error = '';
+      this.empty = graph.nodes.length === 0;
+      this.render_(graph, false);
+    } catch (e) {
+      if (reqId === this.activeRequest) {
+        this.error = e instanceof Error ? e.message : String(e);
+      }
+    }
+  }
+
+  private togglePlay() {
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  private play() {
+    if (!this.timeline || this.timeline.flattened || this.timeline.commits.length <= 1) return;
+    this.isPlaying = true;
+    if (this.commitIndex === -1 || this.commitIndex >= this.timeline.commits.length - 1) {
+      void this.goToCommit(0);
+    }
+    this.playTimer = window.setInterval(() => {
+      if (!this.timeline || this.commitIndex >= this.timeline.commits.length - 1) {
+        this.pause();
+        return;
+      }
+      void this.goToCommit(this.commitIndex + 1);
+    }, this.playbackSpeed);
+  }
+
+  private pause() {
+    this.isPlaying = false;
+    if (this.playTimer !== undefined) {
+      clearInterval(this.playTimer);
+      this.playTimer = undefined;
+    }
+  }
+
+  private stepBackward() {
+    this.pause();
+    if (!this.timeline || this.commitIndex <= 0) return;
+    void this.goToCommit(this.commitIndex - 1);
+  }
+
+  private stepForward() {
+    this.pause();
+    if (!this.timeline) return;
+    if (this.commitIndex === -1) return;
+    if (this.commitIndex < this.timeline.commits.length - 1) {
+      void this.goToCommit(this.commitIndex + 1);
+    }
+  }
+
+  private toggleSpeed() {
+    if (this.playbackSpeed === 800) this.playbackSpeed = 400;
+    else if (this.playbackSpeed === 400) this.playbackSpeed = 200;
+    else this.playbackSpeed = 800;
+
+    if (this.isPlaying) {
+      this.pause();
+      this.play();
+    }
+  }
+
+  private resetToLive() {
+    this.pause();
+    this.commitIndex = -1;
+    void this.load(false);
+  }
+
+  private onSliderInput(e: Event) {
+    const target = e.target as HTMLElement & { value: number | string };
+    const val = Number(target.value);
+    if (!Number.isNaN(val) && val !== this.commitIndex) {
+      this.pause();
+      void this.goToCommit(val);
+    }
+  }
+
+  private onSliderChange(e: Event) {
+    const target = e.target as HTMLElement & { value: number | string };
+    const val = Number(target.value);
+    if (!Number.isNaN(val) && val !== this.commitIndex) {
+      this.pause();
+      void this.goToCommit(val);
     }
   }
 
@@ -299,6 +506,11 @@ export class BeadsGraph extends LitElement {
   }
 
   render() {
+    const totalCommits = this.timeline?.commits.length ?? 0;
+    const isFlattened = Boolean(this.timeline?.flattened);
+    const sliderMax = Math.max(0, totalCommits - 1);
+    const sliderVal = this.commitIndex === -1 ? sliderMax : this.commitIndex;
+
     return html`
       <div class="toolbar">
         <wa-button size="s" appearance="outlined" @click=${() => this.cy?.fit(undefined, 24)}>
@@ -320,6 +532,91 @@ export class BeadsGraph extends LitElement {
           <span>thick border = P0/P1 · dashed = closed</span>
         </div>
       </div>
+
+      <div class="replay-bar ${isFlattened ? 'flattened' : ''}">
+        <div class="replay-header">
+          <div class="replay-controls">
+            <wa-button
+              size="s"
+              appearance=${this.isPlaying ? 'filled' : 'outlined'}
+              variant=${this.isPlaying ? 'primary' : 'default'}
+              ?disabled=${!this.timeline || isFlattened}
+              @click=${this.togglePlay}
+              title=${this.isPlaying ? 'Pause replay' : 'Play replay'}
+            >
+              <wa-icon slot="start" name=${this.isPlaying ? 'pause' : 'play'}></wa-icon>
+              ${this.isPlaying ? 'Pause' : 'Play'}
+            </wa-button>
+            <wa-button
+              size="s"
+              appearance="outlined"
+              ?disabled=${!this.timeline || isFlattened || this.commitIndex <= 0}
+              @click=${this.stepBackward}
+              title="Previous commit"
+            >
+              <wa-icon slot="start" name="backward-step"></wa-icon>
+            </wa-button>
+            <wa-button
+              size="s"
+              appearance="outlined"
+              ?disabled=${!this.timeline || isFlattened || (this.commitIndex >= totalCommits - 1 && this.commitIndex !== -1)}
+              @click=${this.stepForward}
+              title="Next commit"
+            >
+              <wa-icon slot="start" name="forward-step"></wa-icon>
+            </wa-button>
+            <wa-button
+              size="s"
+              appearance="outlined"
+              ?disabled=${!this.timeline || isFlattened}
+              @click=${this.toggleSpeed}
+              title="Playback speed"
+            >
+              ${this.playbackSpeed === 200 ? '4x' : this.playbackSpeed === 400 ? '2x' : '1x'}
+            </wa-button>
+            <wa-button
+              size="s"
+              appearance=${this.commitIndex === -1 ? 'filled' : 'outlined'}
+              variant=${this.commitIndex === -1 ? 'brand' : 'default'}
+              @click=${this.resetToLive}
+              title="Return to live HEAD state"
+            >
+              <wa-icon slot="start" name="clock-rotate-left"></wa-icon>
+              Live
+            </wa-button>
+          </div>
+
+          <div class="commit-info">
+            ${isFlattened
+              ? html`<wa-badge variant="neutral" pill>Flattened history · replay unavailable</wa-badge>`
+              : this.commitIndex === -1
+                ? html`
+                    <span class="live-badge"><span class="live-dot"></span> LIVE HEAD</span>
+                    <span class="meta">${this.timeline ? `${this.timeline.total_commits} commits in project history` : ''}</span>
+                  `
+                : html`
+                    <span class="commit-step">Step ${this.commitIndex + 1}/${totalCommits}</span>
+                    <span class="commit-msg">${this.currentCommit?.message}</span>
+                    <span class="commit-meta">
+                      ${this.currentCommit?.date ? new Date(this.currentCommit.date).toLocaleString() : ''}
+                      · ${this.currentCommit?.committer}
+                    </span>
+                  `}
+          </div>
+        </div>
+
+        <div class="slider-container">
+          <wa-slider
+            min="0"
+            max=${sliderMax}
+            value=${sliderVal}
+            ?disabled=${!this.timeline || isFlattened}
+            @input=${this.onSliderInput}
+            @change=${this.onSliderChange}
+          ></wa-slider>
+        </div>
+      </div>
+
       ${this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : nothing}
       ${this.empty ? html`<div class="message">No issues to graph.</div>` : nothing}
       <div id="cy"></div>

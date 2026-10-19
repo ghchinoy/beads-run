@@ -43,6 +43,15 @@ func (f *fakeRunner) Run(_ context.Context, dir string, args ...string) ([]byte,
 		}
 		return nil, nil
 	}
+	if args[0] == "sql" {
+		for i, a := range args {
+			if a == "-q" && i+1 < len(args) {
+				if qres, ok := f.results[args[i+1]]; ok {
+					return qres.out, qres.err
+				}
+			}
+		}
+	}
 	res := f.results[args[0]]
 	return res.out, res.err
 }
@@ -162,6 +171,59 @@ func TestServerRoutes(t *testing.T) {
 		{
 			name: "healthz", method: "GET", path: "/healthz",
 			wantStatus: http.StatusOK, wantBody: `"ok"`,
+		},
+		{
+			name: "timeline normal", method: "GET", path: "/api/projects/proj/timeline",
+			results: map[string]fakeResult{
+				"SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;": {
+					out: []byte(`{"data":[{"commit_hash":"11111111111111111111111111111111","committer":"a","message":"init","date":"2026-05-18T00:00:00Z"},{"commit_hash":"22222222222222222222222222222222","committer":"b","message":"add","date":"2026-05-18T01:00:00Z"}]}`),
+				},
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `"flattened":false,"total_commits":2`,
+		},
+		{
+			name: "timeline flattened", method: "GET", path: "/api/projects/proj/timeline",
+			results: map[string]fakeResult{
+				"SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;": {
+					out: []byte(`{"data":[{"commit_hash":"11111111111111111111111111111111","committer":"a","message":"flattened snapshot","date":"2026-05-18T00:00:00Z"}]}`),
+				},
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `"flattened":true,"total_commits":1`,
+		},
+		{
+			name: "graph as_of valid", method: "GET", path: "/api/projects/proj/graph?as_of=22222222222222222222222222222222",
+			results: map[string]fakeResult{
+				"SELECT id, title, status, priority, issue_type, assignee FROM issues AS OF '22222222222222222222222222222222';": {
+					out: []byte(`{"data":[{"id":"proj-1","title":"T","status":"open","priority":2,"issue_type":"task","assignee":null}]}`),
+				},
+				"SELECT * FROM dependencies AS OF '22222222222222222222222222222222';": {
+					out: []byte(`{"data":[]}`),
+				},
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `"nodes":[{"data":{"id":"proj-1"`,
+		},
+		{
+			name: "graph as_of invalid hash", method: "GET", path: "/api/projects/proj/graph?as_of=invalid-hash",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `"invalid as_of commit hash"`,
+		},
+		{
+			name: "graph as_of table not found", method: "GET", path: "/api/projects/proj/graph?as_of=11111111111111111111111111111111",
+			results: map[string]fakeResult{
+				"SELECT id, title, status, priority, issue_type, assignee FROM issues AS OF '11111111111111111111111111111111';": {
+					err: &bdError{
+						Args:     []string{"sql"},
+						ExitCode: 1,
+						Stdout:   []byte(`{"data":{"error":"query error: Error 1146 (HY000): table not found: issues"}}`),
+						Err:      errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `{"nodes":[],"edges":[]}`,
 		},
 	}
 	for _, tc := range tests {
