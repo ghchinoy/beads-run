@@ -1,0 +1,613 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	ghOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	ghRepoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+	ghRefPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+)
+
+// Limits for fetching and parsing .beads/issues.jsonl from GitHub.
+const (
+	maxJSONLBytes     = 10 << 20 // 10 MiB total response size
+	maxJSONLLineBytes = 2 << 20  // 2 MiB single JSONL line
+	maxCachedGHRepos  = 64
+	defaultGHRawURL   = "https://raw.githubusercontent.com"
+)
+
+var errGitHubNotFound = errors.New("github .beads/issues.jsonl not found")
+
+// ghRepo identifies a GitHub repository and git ref.
+type ghRepo struct {
+	Owner string
+	Repo  string
+	Ref   string
+}
+
+// ProjectID returns the canonical project_id used in API routes ("gh:owner:repo"
+// or "gh:owner:repo:ref").
+func (r ghRepo) ProjectID() string {
+	if r.Ref == "" || r.Ref == "HEAD" {
+		return "gh:" + r.Owner + ":" + r.Repo
+	}
+	return "gh:" + r.Owner + ":" + r.Repo + ":" + r.Ref
+}
+
+func validateGHRepo(r ghRepo) (ghRepo, error) {
+	if r.Ref == "" {
+		r.Ref = "HEAD"
+	}
+	if !ghOwnerPattern.MatchString(r.Owner) {
+		return ghRepo{}, fmt.Errorf("invalid github owner %q", r.Owner)
+	}
+	if !ghRepoPattern.MatchString(r.Repo) || r.Repo == "." || r.Repo == ".." {
+		return ghRepo{}, fmt.Errorf("invalid github repo %q", r.Repo)
+	}
+	if !ghRefPattern.MatchString(r.Ref) || r.Ref == "." || r.Ref == ".." {
+		return ghRepo{}, fmt.Errorf("invalid github ref %q", r.Ref)
+	}
+	return r, nil
+}
+
+// parseGitHubProjectID parses a canonical "gh:owner:repo[:ref]" project ID.
+func parseGitHubProjectID(id string) (ghRepo, bool) {
+	rest, ok := strings.CutPrefix(id, "gh:")
+	if !ok {
+		return ghRepo{}, false
+	}
+	parts := strings.Split(rest, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return ghRepo{}, false
+	}
+	ref := "HEAD"
+	if len(parts) == 3 {
+		ref = parts[2]
+	}
+	r, err := validateGHRepo(ghRepo{Owner: parts[0], Repo: parts[1], Ref: ref})
+	if err != nil {
+		return ghRepo{}, false
+	}
+	return r, true
+}
+
+// parseGitHubRepoSpec parses a user- or config-supplied GitHub reference such as
+// "owner/repo", "owner/repo@branch", "gh:owner:repo", or
+// "https://github.com/owner/repo" into a validated ghRepo.
+func parseGitHubRepoSpec(raw string) (ghRepo, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ghRepo{}, errors.New("empty github repo spec")
+	}
+	if strings.HasPrefix(s, "gh:") {
+		r, ok := parseGitHubProjectID(s)
+		if !ok {
+			return ghRepo{}, fmt.Errorf("invalid github project ID %q", raw)
+		}
+		return r, nil
+	}
+
+	// Strip optional scheme and github.com host.
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	s = strings.TrimPrefix(s, "www.github.com/")
+	s = strings.TrimPrefix(s, "github.com/")
+	s = strings.Trim(s, "/")
+
+	var ref string
+	if idx := strings.IndexByte(s, '@'); idx != -1 {
+		ref = s[idx+1:]
+		s = s[:idx]
+	}
+
+	segs := strings.Split(s, "/")
+	if len(segs) < 2 {
+		return ghRepo{}, fmt.Errorf("github spec %q must be owner/repo", raw)
+	}
+	owner := segs[0]
+	repo := strings.TrimSuffix(segs[1], ".git")
+	if len(segs) >= 4 && (segs[2] == "tree" || segs[2] == "blob") && ref == "" {
+		ref = segs[3]
+	}
+	return validateGHRepo(ghRepo{Owner: owner, Repo: repo, Ref: ref})
+}
+
+// parseWatchedGitHubRepos parses a comma-separated list of GitHub repo specs
+// (from GITHUB_REPOS) into deduplicated canonical ghRepo values.
+func parseWatchedGitHubRepos(csv string) ([]ghRepo, error) {
+	if strings.TrimSpace(csv) == "" {
+		return nil, nil
+	}
+	seen := make(map[string]bool)
+	var out []ghRepo
+	for part := range strings.SplitSeq(csv, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		r, err := parseGitHubRepoSpec(part)
+		if err != nil {
+			return nil, err
+		}
+		id := r.ProjectID()
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// jsonlIssue is the full issue record stored in .beads/issues.jsonl and served
+// to the UI for GitHub-backed projects.
+type jsonlIssue struct {
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	Description     string            `json:"description,omitempty"`
+	Status          string            `json:"status"`
+	Priority        int               `json:"priority"`
+	IssueType       string            `json:"issue_type"`
+	Assignee        string            `json:"assignee,omitempty"`
+	Owner           string            `json:"owner,omitempty"`
+	CreatedBy       string            `json:"created_by,omitempty"`
+	CreatedAt       string            `json:"created_at,omitempty"`
+	UpdatedAt       string            `json:"updated_at,omitempty"`
+	StartedAt       string            `json:"started_at,omitempty"`
+	ClosedAt        string            `json:"closed_at,omitempty"`
+	CloseReason     string            `json:"close_reason,omitempty"`
+	Parent          string            `json:"parent,omitempty"`
+	Labels          []string          `json:"labels,omitempty"`
+	Dependencies    []issueDependency `json:"dependencies,omitempty"`
+	DependencyCount int               `json:"dependency_count"`
+	DependentCount  int               `json:"dependent_count"`
+	CommentCount    int               `json:"comment_count"`
+}
+
+// relatedIssue matches the dependency/dependent objects returned by `bd show --json`.
+type relatedIssue struct {
+	ID             string `json:"id"`
+	Title          string `json:"title"`
+	Description    string `json:"description,omitempty"`
+	Status         string `json:"status"`
+	Priority       int    `json:"priority"`
+	IssueType      string `json:"issue_type"`
+	DependencyType string `json:"dependency_type,omitempty"`
+}
+
+// jsonlIssueDetails matches the `bd show --json` record for a single issue.
+type jsonlIssueDetails struct {
+	jsonlIssue
+	Dependencies []relatedIssue `json:"dependencies,omitempty"`
+	Dependents   []relatedIssue `json:"dependents,omitempty"`
+}
+
+// epicStatusRow matches one element of `bd epic status --json`.
+type epicStatusRow struct {
+	Epic             jsonlIssue `json:"epic"`
+	TotalChildren    int        `json:"total_children"`
+	ClosedChildren   int        `json:"closed_children"`
+	EligibleForClose bool       `json:"eligible_for_close"`
+}
+
+// jsonlSnapshot holds a parsed .beads/issues.jsonl file in memory.
+type jsonlSnapshot struct {
+	all     []jsonlIssue
+	open    []jsonlIssue
+	byID    map[string]jsonlIssue
+	details map[string]jsonlIssueDetails
+	epics   []epicStatusRow
+}
+
+func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), maxJSONLLineBytes)
+
+	type rawDep struct {
+		IssueID          string `json:"issue_id"`
+		DependsOnID      string `json:"depends_on_id"`
+		DependsOnIssueID string `json:"depends_on_issue_id"`
+		Type             string `json:"type"`
+	}
+	type rawLine struct {
+		jsonlIssue
+		RawDeps []rawDep `json:"dependencies"`
+	}
+
+	var all []jsonlIssue
+	byID := make(map[string]jsonlIssue)
+
+	lineNum := 0
+	for scanner.Scan() {
+		lineNum++
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var raw rawLine
+		if err := json.Unmarshal(line, &raw); err != nil {
+			return nil, fmt.Errorf("line %d: %w", lineNum, err)
+		}
+		iss := raw.jsonlIssue
+		if iss.ID == "" {
+			continue
+		}
+		iss.Dependencies = nil
+		for _, d := range raw.RawDeps {
+			target := d.DependsOnID
+			if target == "" {
+				target = d.DependsOnIssueID
+			}
+			if target == "" {
+				continue
+			}
+			issueID := d.IssueID
+			if issueID == "" {
+				issueID = iss.ID
+			}
+			depType := d.Type
+			if depType == "" {
+				depType = depBlocks
+			}
+			iss.Dependencies = append(iss.Dependencies, issueDependency{
+				IssueID:     issueID,
+				DependsOnID: target,
+				Type:        depType,
+			})
+			if depType == depParentChild && iss.Parent == "" {
+				iss.Parent = target
+			}
+		}
+		if iss.Parent != "" && !hasParentDep(iss.Dependencies, iss.Parent) {
+			iss.Dependencies = append(iss.Dependencies, issueDependency{
+				IssueID:     iss.ID,
+				DependsOnID: iss.Parent,
+				Type:        depParentChild,
+			})
+		}
+		if _, exists := byID[iss.ID]; !exists {
+			all = append(all, iss)
+		}
+		byID[iss.ID] = iss
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("scanning jsonl: %w", err)
+	}
+
+	slices.SortFunc(all, func(a, b jsonlIssue) int {
+		if c := cmp.Compare(a.Priority, b.Priority); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	open := make([]jsonlIssue, 0, len(all))
+	for _, iss := range all {
+		if isOpenStatus(iss.Status) {
+			open = append(open, iss)
+		}
+	}
+
+	// Build IssueDetails (dependencies + reverse dependents) and epic rollups.
+	dependentsMap := make(map[string][]relatedIssue)
+	childTotal := make(map[string]int)
+	childClosed := make(map[string]int)
+
+	for _, iss := range all {
+		if iss.Parent != "" {
+			childTotal[iss.Parent]++
+			if iss.Status == "closed" {
+				childClosed[iss.Parent]++
+			}
+		}
+		for _, dep := range iss.Dependencies {
+			dependentsMap[dep.DependsOnID] = append(dependentsMap[dep.DependsOnID], relatedIssue{
+				ID:             iss.ID,
+				Title:          iss.Title,
+				Description:    iss.Description,
+				Status:         iss.Status,
+				Priority:       iss.Priority,
+				IssueType:      iss.IssueType,
+				DependencyType: dep.Type,
+			})
+		}
+	}
+
+	details := make(map[string]jsonlIssueDetails, len(all))
+	var epics []epicStatusRow
+	for _, iss := range all {
+		var relDeps []relatedIssue
+		for _, dep := range iss.Dependencies {
+			if target, ok := byID[dep.DependsOnID]; ok {
+				relDeps = append(relDeps, relatedIssue{
+					ID:             target.ID,
+					Title:          target.Title,
+					Description:    target.Description,
+					Status:         target.Status,
+					Priority:       target.Priority,
+					IssueType:      target.IssueType,
+					DependencyType: dep.Type,
+				})
+			} else {
+				relDeps = append(relDeps, relatedIssue{
+					ID:             dep.DependsOnID,
+					Title:          dep.DependsOnID,
+					Status:         "unknown",
+					Priority:       2,
+					IssueType:      "task",
+					DependencyType: dep.Type,
+				})
+			}
+		}
+		depsForID := dependentsMap[iss.ID]
+		issCopy := iss
+		issCopy.DependencyCount = len(relDeps)
+		issCopy.DependentCount = len(depsForID)
+		details[iss.ID] = jsonlIssueDetails{
+			jsonlIssue:   issCopy,
+			Dependencies: relDeps,
+			Dependents:   depsForID,
+		}
+
+		if iss.IssueType == "epic" && iss.Status != "closed" {
+			tot := childTotal[iss.ID]
+			cls := childClosed[iss.ID]
+			epics = append(epics, epicStatusRow{
+				Epic:             issCopy,
+				TotalChildren:    tot,
+				ClosedChildren:   cls,
+				EligibleForClose: tot > 0 && tot == cls,
+			})
+		}
+	}
+	if epics == nil {
+		epics = []epicStatusRow{}
+	}
+
+	return &jsonlSnapshot{
+		all:     all,
+		open:    open,
+		byID:    byID,
+		details: details,
+		epics:   epics,
+	}, nil
+}
+
+func hasParentDep(deps []issueDependency, parentID string) bool {
+	for _, d := range deps {
+		if d.Type == depParentChild && d.DependsOnID == parentID {
+			return true
+		}
+	}
+	return false
+}
+
+func isOpenStatus(status string) bool {
+	switch status {
+	case "open", "in_progress", "blocked", "deferred":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *jsonlSnapshot) graphIssues(includeAll bool) []issue {
+	src := s.open
+	if includeAll {
+		src = s.all
+	}
+	out := make([]issue, len(src))
+	for i, it := range src {
+		out[i] = issue{
+			ID:           it.ID,
+			Title:        it.Title,
+			Status:       it.Status,
+			Priority:     it.Priority,
+			IssueType:    it.IssueType,
+			Assignee:     it.Assignee,
+			Parent:       it.Parent,
+			Dependencies: it.Dependencies,
+		}
+	}
+	return out
+}
+
+func (s *jsonlSnapshot) statusSummary() map[string]any {
+	var openCnt, inProgCnt, closedCnt, blockedCnt, deferredCnt, eligibleEpics int
+	for _, iss := range s.all {
+		switch iss.Status {
+		case "open":
+			openCnt++
+		case "in_progress":
+			inProgCnt++
+		case "closed":
+			closedCnt++
+		case "blocked":
+			blockedCnt++
+		case "deferred":
+			deferredCnt++
+		}
+	}
+	for _, ep := range s.epics {
+		if ep.EligibleForClose {
+			eligibleEpics++
+		}
+	}
+	return map[string]any{
+		"summary": map[string]any{
+			"total_issues":               len(s.all),
+			"open_issues":                openCnt,
+			"in_progress_issues":         inProgCnt,
+			"closed_issues":              closedCnt,
+			"blocked_issues":             blockedCnt,
+			"deferred_issues":            deferredCnt,
+			"ready_issues":               openCnt,
+			"epics_eligible_for_closure": eligibleEpics,
+		},
+	}
+}
+
+type ghCacheEntry struct {
+	mu        sync.Mutex
+	snapshot  *jsonlSnapshot
+	fetchedAt time.Time
+	lastUsed  time.Time
+}
+
+// githubSource fetches, parses, and caches .beads/issues.jsonl snapshots from
+// GitHub repositories.
+type githubSource struct {
+	client     *http.Client
+	rawBaseURL string
+	token      string
+	ttl        time.Duration
+	watched    []ghRepo
+	now        func() time.Time
+
+	mu      sync.Mutex
+	entries map[string]*ghCacheEntry
+}
+
+func newGitHubSource(watched []ghRepo, token string, ttl time.Duration) *githubSource {
+	return &githubSource{
+		client:     &http.Client{Timeout: 10 * time.Second},
+		rawBaseURL: defaultGHRawURL,
+		token:      token,
+		ttl:        ttl,
+		watched:    watched,
+		now:        time.Now,
+		entries:    make(map[string]*ghCacheEntry),
+	}
+}
+
+// WatchedIDs returns the canonical project IDs ("gh:owner:repo") for all
+// configured watched GitHub repositories.
+func (g *githubSource) WatchedIDs() []string {
+	if g == nil || len(g.watched) == 0 {
+		return []string{}
+	}
+	ids := make([]string, len(g.watched))
+	for i, r := range g.watched {
+		ids[i] = r.ProjectID()
+	}
+	return ids
+}
+
+func (g *githubSource) entry(key string) *ghCacheEntry {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.now()
+	if e, ok := g.entries[key]; ok {
+		e.lastUsed = now
+		return e
+	}
+	if len(g.entries) >= maxCachedGHRepos {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range g.entries {
+			if oldestKey == "" || v.lastUsed.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.lastUsed
+			}
+		}
+		if oldestKey != "" {
+			delete(g.entries, oldestKey)
+		}
+	}
+	e := &ghCacheEntry{lastUsed: now}
+	g.entries[key] = e
+	return e
+}
+
+// Snapshot returns the parsed JSONL snapshot for repo, fetching it from GitHub
+// when not cached, expired, or forceRefresh is true.
+func (g *githubSource) Snapshot(ctx context.Context, repo ghRepo, forceRefresh bool) (*jsonlSnapshot, error) {
+	key := repo.ProjectID()
+	e := g.entry(key)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !forceRefresh && e.snapshot != nil && g.now().Sub(e.fetchedAt) < g.ttl {
+		return e.snapshot, nil
+	}
+
+	snap, err := g.fetchSnapshot(ctx, repo)
+	if err != nil {
+		if !forceRefresh && e.snapshot != nil {
+			slog.WarnContext(ctx, "github fetch failed; serving cached snapshot", "repo", key, "error", err)
+			e.fetchedAt = g.now()
+			return e.snapshot, nil
+		}
+		return nil, err
+	}
+	e.snapshot = snap
+	e.fetchedAt = g.now()
+	return snap, nil
+}
+
+func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo) (*jsonlSnapshot, error) {
+	base := strings.TrimSuffix(g.rawBaseURL, "/")
+	if base == "" {
+		base = defaultGHRawURL
+	}
+	ref := repo.Ref
+	if ref == "" {
+		ref = "HEAD"
+	}
+
+	candidates := []string{".beads/issues.jsonl", "issues.jsonl"}
+	for _, relPath := range candidates {
+		rawURL := fmt.Sprintf("%s/%s/%s/%s/%s",
+			base,
+			url.PathEscape(repo.Owner),
+			url.PathEscape(repo.Repo),
+			url.PathEscape(ref),
+			relPath,
+		)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("building github request: %w", err)
+		}
+		req.Header.Set("User-Agent", "beads-run/1.0")
+		if g.token != "" {
+			req.Header.Set("Authorization", "Bearer "+g.token)
+		}
+
+		resp, err := g.client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("fetching %s/%s: %w", repo.Owner, repo.Repo, err)
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			_ = resp.Body.Close()
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("github returned HTTP %d for %s/%s", resp.StatusCode, repo.Owner, repo.Repo)
+		}
+		limited := io.LimitReader(resp.Body, maxJSONLBytes)
+		snap, parseErr := parseIssuesJSONL(limited)
+		_ = resp.Body.Close()
+		if parseErr != nil {
+			return nil, fmt.Errorf("parsing %s in %s/%s: %w", relPath, repo.Owner, repo.Repo, parseErr)
+		}
+		return snap, nil
+	}
+	return nil, errGitHubNotFound
+}

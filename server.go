@@ -26,6 +26,7 @@ type server struct {
 	catalog    *projectCatalog
 	workspaces *workspaceManager
 	runner     bdRunner
+	github     *githubSource
 	uiDir      string
 }
 
@@ -36,11 +37,11 @@ func (s *server) routes() http.Handler {
 		writeJSON(r.Context(), w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
-	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.bdHandler("list", "--status", openStatuses, "--limit", "0", "--json"))
-	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", s.bdHandler("list", "--all", "--limit", "0", "--json"))
+	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.handleListIssues(false))
+	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", s.handleListIssues(true))
 	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", s.handleGetIssue)
-	mux.HandleFunc("GET /api/projects/{project_id}/epics", s.bdHandler("epic", "status", "--json"))
-	mux.HandleFunc("GET /api/projects/{project_id}/status", s.bdHandler("status", "--json"))
+	mux.HandleFunc("GET /api/projects/{project_id}/epics", s.handleEpics)
+	mux.HandleFunc("GET /api/projects/{project_id}/status", s.handleStatus)
 	mux.HandleFunc("GET /api/projects/{project_id}/graph", s.handleGraph)
 	mux.HandleFunc("GET /api/projects/{project_id}/timeline", s.handleTimeline)
 	mux.HandleFunc("POST /api/projects/{project_id}/sync", s.handleSync)
@@ -55,7 +56,58 @@ func (s *server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(r.Context(), w, http.StatusBadGateway, "failed to list projects")
 		return
 	}
-	writeJSON(r.Context(), w, http.StatusOK, map[string]any{"projects": projects})
+	resp := map[string]any{"projects": projects}
+	if ghIDs := s.github.WatchedIDs(); len(ghIDs) > 0 {
+		resp["github_projects"] = ghIDs
+	}
+	writeJSON(r.Context(), w, http.StatusOK, resp)
+}
+
+func (s *server) handleListIssues(all bool) http.HandlerFunc {
+	args := []string{"list", "--status", openStatuses, "--limit", "0", "--json"}
+	if all {
+		args = []string{"list", "--all", "--limit", "0", "--json"}
+	}
+	bdFallback := s.bdHandler(args...)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isGitHubProject(r) {
+			snap, _, ok := s.resolveGitHubRepo(w, r)
+			if !ok {
+				return
+			}
+			issues := snap.open
+			if all {
+				issues = snap.all
+			}
+			writeEnvelope(r.Context(), w, issues)
+			return
+		}
+		bdFallback(w, r)
+	}
+}
+
+func (s *server) handleEpics(w http.ResponseWriter, r *http.Request) {
+	if isGitHubProject(r) {
+		snap, _, ok := s.resolveGitHubRepo(w, r)
+		if !ok {
+			return
+		}
+		writeEnvelope(r.Context(), w, snap.epics)
+		return
+	}
+	s.bdHandler("epic", "status", "--json")(w, r)
+}
+
+func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if isGitHubProject(r) {
+		snap, _, ok := s.resolveGitHubRepo(w, r)
+		if !ok {
+			return
+		}
+		writeEnvelope(r.Context(), w, snap.statusSummary())
+		return
+	}
+	s.bdHandler("status", "--json")(w, r)
 }
 
 // bdHandler returns a handler that runs a fixed bd command in the requested
@@ -81,6 +133,19 @@ func (s *server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 		writeError(r.Context(), w, http.StatusBadRequest, "invalid issue_id")
 		return
 	}
+	if isGitHubProject(r) {
+		snap, _, ok := s.resolveGitHubRepo(w, r)
+		if !ok {
+			return
+		}
+		det, found := snap.details[issueID]
+		if !found {
+			writeError(r.Context(), w, http.StatusNotFound, "issue not found")
+			return
+		}
+		writeEnvelope(r.Context(), w, []jsonlIssueDetails{det})
+		return
+	}
 	projectID, ok := s.resolveProject(w, r)
 	if !ok {
 		return
@@ -101,6 +166,15 @@ func (s *server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
+	if isGitHubProject(r) {
+		snap, _, ok := s.resolveGitHubRepo(w, r)
+		if !ok {
+			return
+		}
+		includeAll := r.URL.Query().Get("all") == "true"
+		writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(snap.graphIssues(includeAll)))
+		return
+	}
 	projectID, ok := s.resolveProject(w, r)
 	if !ok {
 		return
@@ -235,6 +309,17 @@ type projectTimeline struct {
 }
 
 func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
+	if isGitHubProject(r) {
+		if _, _, ok := s.resolveGitHubRepo(w, r); !ok {
+			return
+		}
+		writeJSON(r.Context(), w, http.StatusOK, projectTimeline{
+			Flattened:    true,
+			TotalCommits: 1,
+			Commits:      []commitEntry{},
+		})
+		return
+	}
 	projectID, ok := s.resolveProject(w, r)
 	if !ok {
 		return
@@ -288,8 +373,20 @@ func isTableNotFound(err error, table string) bool {
 }
 
 // handleSync runs one `bd sync` cycle (pull, conflict check, push) and maps
-// its documented exit codes onto HTTP statuses.
+// its documented exit codes onto HTTP statuses. For GitHub-backed projects it
+// forces a fresh fetch of .beads/issues.jsonl.
 func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
+	if isGitHubProject(r) {
+		snap, _, ok := s.resolveGitHubRepoForce(w, r, true)
+		if !ok {
+			return
+		}
+		writeEnvelope(r.Context(), w, map[string]any{
+			"status": "refreshed",
+			"issues": len(snap.all),
+		})
+		return
+	}
 	projectID, ok := s.resolveProject(w, r)
 	if !ok {
 		return
@@ -312,6 +409,45 @@ func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(r.Context(), w, http.StatusInternalServerError, "sync failed")
 	}
+}
+
+func isGitHubProject(r *http.Request) bool {
+	return strings.HasPrefix(r.PathValue("project_id"), "gh:")
+}
+
+func (s *server) resolveGitHubRepo(w http.ResponseWriter, r *http.Request) (*jsonlSnapshot, ghRepo, bool) {
+	return s.resolveGitHubRepoForce(w, r, false)
+}
+
+func (s *server) resolveGitHubRepoForce(w http.ResponseWriter, r *http.Request, forceRefresh bool) (*jsonlSnapshot, ghRepo, bool) {
+	rawID := r.PathValue("project_id")
+	repo, ok := parseGitHubProjectID(rawID)
+	if !ok {
+		writeError(r.Context(), w, http.StatusBadRequest, "invalid project_id")
+		return nil, ghRepo{}, false
+	}
+	if s.github == nil {
+		writeError(r.Context(), w, http.StatusNotFound, "unknown project")
+		return nil, ghRepo{}, false
+	}
+	snap, err := s.github.Snapshot(r.Context(), repo, forceRefresh)
+	if errors.Is(err, errGitHubNotFound) {
+		writeError(r.Context(), w, http.StatusNotFound, "github repository or .beads/issues.jsonl not found")
+		return nil, ghRepo{}, false
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "fetching github snapshot", "project", rawID, "error", err)
+		writeError(r.Context(), w, http.StatusBadGateway, "failed to fetch github issues")
+		return nil, ghRepo{}, false
+	}
+	return snap, repo, true
+}
+
+func writeEnvelope(ctx context.Context, w http.ResponseWriter, data any) {
+	writeJSON(ctx, w, http.StatusOK, map[string]any{
+		"data":           data,
+		"schema_version": 1,
+	})
 }
 
 // resolveProject validates the {project_id} path value and checks that it is

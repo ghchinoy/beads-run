@@ -22,6 +22,7 @@ import '@ghchinoy/luminous-lit/components/lumi-badge';
 import '@ghchinoy/luminous-lit/components/lumi-banner';
 import '@ghchinoy/luminous-lit/components/lumi-box';
 import '@ghchinoy/luminous-lit/components/lumi-button';
+import '@ghchinoy/luminous-lit/components/lumi-dialog';
 import '@ghchinoy/luminous-lit/components/lumi-flex';
 import '@ghchinoy/luminous-lit/components/lumi-glimmer';
 import '@ghchinoy/luminous-lit/components/lumi-icon-button';
@@ -30,6 +31,8 @@ import '@ghchinoy/luminous-lit/components/lumi-side-panel';
 import '@ghchinoy/luminous-lit/components/lumi-switch';
 import '@ghchinoy/luminous-lit/components/lumi-tabs';
 import '@ghchinoy/luminous-lit/components/lumi-text';
+import '@ghchinoy/luminous-lit/components/lumi-text-input';
+import type { LumiTextInput } from '@ghchinoy/luminous-lit/components/lumi-text-input';
 
 import './beads-board';
 import './beads-details';
@@ -37,7 +40,10 @@ import './beads-tree';
 import {
   fetchIssue,
   fetchIssues,
-  fetchProjects,
+  fetchProjectCatalog,
+  formatProjectLabel,
+  isGitHubProjectId,
+  parseGitHubInput,
   syncProject,
   type IssueDetails,
   type ListedIssue,
@@ -55,6 +61,8 @@ const VIEW_TABS: LumiTabItem[] = [
 ];
 
 const THEME_STORAGE_KEY = 'beads-run-theme';
+const RECENT_GH_STORAGE_KEY = 'beads-run-recent-github';
+const MAX_RECENT_GH = 8;
 
 /**
  * The graph (Cytoscape + ELK) and timeline (ECharts) views are heavy, so they
@@ -183,6 +191,8 @@ export class BeadsExplorer extends LitElement {
   private readonly viewport = new LumiViewportController(this);
 
   @state() private projects: string[] = [];
+  @state() private githubProjects: string[] = [];
+  @state() private recentGithubProjects: string[] = [];
   @state() private projectId = '';
   @state() private view: View = 'tree';
   @state() private showAll = false;
@@ -196,6 +206,9 @@ export class BeadsExplorer extends LitElement {
   @state() private notice = '';
   @state() private refreshCadence = 10_000;
   @state() private theme: LumiThemePreference = readLumiThemePreference(THEME_STORAGE_KEY);
+  @state() private githubDialogOpen = false;
+  @state() private githubInput = '';
+  @state() private githubInputError: string | null = null;
   /** Bumped on every refresh so self-fetching views reload. */
   @state() private refreshKey = 0;
 
@@ -204,6 +217,7 @@ export class BeadsExplorer extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     setLumiTheme(this.theme, { storageKey: THEME_STORAGE_KEY });
+    this.recentGithubProjects = loadRecentGitHubProjects();
     this.readURL();
     this.addEventListener(IssueSelectEvent.eventName, this.onIssueSelect);
     void this.init();
@@ -217,11 +231,16 @@ export class BeadsExplorer extends LitElement {
 
   private async init() {
     try {
-      this.projects = await fetchProjects();
+      const catalog = await fetchProjectCatalog();
+      this.projects = catalog.projects;
+      this.githubProjects = catalog.github_projects;
     } catch (e) {
       this.error = `Failed to load projects: ${errorMessage(e)}`;
     }
     if (this.projectId) {
+      if (isGitHubProjectId(this.projectId)) {
+        this.rememberGitHubProject(this.projectId);
+      }
       await this.loadIssues();
       if (this.selectedId) void this.loadDetails(this.selectedId);
     }
@@ -230,7 +249,9 @@ export class BeadsExplorer extends LitElement {
 
   private readURL() {
     const params = new URLSearchParams(location.search);
-    this.projectId = params.get('project') ?? '';
+    const ghParam = params.get('github');
+    const parsedGH = ghParam ? parseGitHubInput(ghParam) : null;
+    this.projectId = parsedGH ?? params.get('project') ?? '';
     const view = params.get('view') as View | null;
     if (view && VIEWS.includes(view)) this.view = view;
     this.showAll = params.get('all') === 'true';
@@ -245,6 +266,49 @@ export class BeadsExplorer extends LitElement {
     if (this.selectedId) params.set('issue', this.selectedId);
     const query = params.toString();
     history.replaceState(null, '', query ? `?${query}` : location.pathname);
+  }
+
+  private rememberGitHubProject(id: string) {
+    if (!isGitHubProjectId(id) || this.githubProjects.includes(id)) return;
+    const next = [id, ...this.recentGithubProjects.filter((p) => p !== id)].slice(0, MAX_RECENT_GH);
+    this.recentGithubProjects = next;
+    saveRecentGitHubProjects(next);
+  }
+
+  private openGitHubDialog() {
+    this.githubInput = '';
+    this.githubInputError = null;
+    this.githubDialogOpen = true;
+  }
+
+  private submitGitHubInput(): boolean {
+    const parsed = parseGitHubInput(this.githubInput);
+    if (!parsed) {
+      this.githubInputError = 'Enter owner/repo or a https://github.com/owner/repo URL.';
+      return false;
+    }
+    this.githubInputError = null;
+    this.githubDialogOpen = false;
+    this.rememberGitHubProject(parsed);
+    this.selectProject(parsed);
+    return true;
+  }
+
+  private onGitHubDialogAction(e: CustomEvent<{ action: 'primary' | 'secondary' }>) {
+    if (e.detail.action === 'primary') {
+      if (!this.submitGitHubInput()) {
+        e.preventDefault();
+      }
+    } else {
+      this.githubDialogOpen = false;
+    }
+  }
+
+  private onGitHubInputKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.submitGitHubInput();
+    }
   }
 
   private startAutoRefresh() {
@@ -339,7 +403,9 @@ export class BeadsExplorer extends LitElement {
     this.notice = '';
     try {
       await syncProject(this.projectId);
-      this.notice = 'Synced with remote.';
+      this.notice = isGitHubProjectId(this.projectId)
+        ? 'Refreshed .beads/issues.jsonl from GitHub.'
+        : 'Synced with remote.';
       await this.loadIssues(true);
     } catch (e) {
       this.error = `Sync failed: ${errorMessage(e)}`;
@@ -349,21 +415,65 @@ export class BeadsExplorer extends LitElement {
   }
 
   private projectMenuItems(): LumiMenuItem[] {
-    if (!this.projects.length) {
-      return [{ type: 'header', label: 'No projects available' }];
+    const items: LumiMenuItem[] = [];
+    if (this.projects.length > 0) {
+      items.push(
+        { type: 'header', label: 'Federated Projects (GCS)' },
+        ...this.projects.map(
+          (p): LumiMenuItem => ({
+            type: 'selection',
+            selectionType: 'single',
+            label: p,
+            selected: p === this.projectId,
+            onSelect: () => this.selectProject(p),
+          }),
+        ),
+      );
     }
-    return [
-      { type: 'header', label: 'Federated Projects' },
-      ...this.projects.map(
-        (p): LumiMenuItem => ({
-          type: 'selection',
-          selectionType: 'single',
-          label: p,
-          selected: p === this.projectId,
-          onSelect: () => this.selectProject(p),
-        }),
-      ),
-    ];
+
+    if (this.githubProjects.length > 0) {
+      if (items.length > 0) items.push({ type: 'divider' });
+      items.push(
+        { type: 'header', label: 'Watched GitHub Repos' },
+        ...this.githubProjects.map(
+          (p): LumiMenuItem => ({
+            type: 'selection',
+            selectionType: 'single',
+            label: formatProjectLabel(p),
+            badge: 'GitHub',
+            selected: p === this.projectId,
+            onSelect: () => this.selectProject(p),
+          }),
+        ),
+      );
+    }
+
+    const recentOneOffs = this.recentGithubProjects.filter((p) => !this.githubProjects.includes(p));
+    if (recentOneOffs.length > 0) {
+      if (items.length > 0) items.push({ type: 'divider' });
+      items.push(
+        { type: 'header', label: 'Recent GitHub Repos' },
+        ...recentOneOffs.map(
+          (p): LumiMenuItem => ({
+            type: 'selection',
+            selectionType: 'single',
+            label: formatProjectLabel(p),
+            badge: 'GitHub',
+            selected: p === this.projectId,
+            onSelect: () => this.selectProject(p),
+          }),
+        ),
+      );
+    }
+
+    if (items.length > 0) items.push({ type: 'divider' });
+    items.push({
+      type: 'action',
+      label: 'Open GitHub Repo…',
+      icon: 'add',
+      onClick: () => this.openGitHubDialog(),
+    });
+    return items;
   }
 
   private cadenceMenuItems(): LumiMenuItem[] {
@@ -408,7 +518,12 @@ export class BeadsExplorer extends LitElement {
     if (!this.projectId) {
       return html`<div class="empty">
         ${renderIcon('folder', 'xl')}
-        <lumi-text variant="body-large" muted>Select a project in the top bar to explore its beads.</lumi-text>
+        <lumi-text variant="body-large" muted>
+          Select a federated project or open a GitHub repository with a .beads/issues.jsonl export.
+        </lumi-text>
+        <lumi-button variant="tonal" size="s" icon="add" @click=${() => this.openGitHubDialog()}>
+          Open GitHub Repo…
+        </lumi-button>
       </div>`;
     }
     if (this.loading && !this.issues.length) {
@@ -442,6 +557,8 @@ export class BeadsExplorer extends LitElement {
     const panelOpen = Boolean(this.selectedId);
     const panelMode = this.viewport.isShellMobile ? 'takeover' : 'split';
     const cadenceLabel = CADENCES.find((c) => c.ms === this.refreshCadence)?.label ?? 'Auto-refresh';
+    const isGitHub = isGitHubProjectId(this.projectId);
+    const projectLabel = this.projectId ? formatProjectLabel(this.projectId) : 'Select project';
 
     return html`
       <header class="topbar">
@@ -454,9 +571,11 @@ export class BeadsExplorer extends LitElement {
 
         <lumi-menu .items=${this.projectMenuItems()}>
           <lumi-button slot="trigger" variant="tonal" size="s" icon="folder" trailing-icon="chevronDown">
-            ${this.projectId || 'Select project'}
+            ${projectLabel}
           </lumi-button>
         </lumi-menu>
+
+        ${isGitHub ? html`<lumi-badge tone="accent">GitHub</lumi-badge>` : nothing}
 
         <lumi-button
           variant="on-surface"
@@ -481,7 +600,7 @@ export class BeadsExplorer extends LitElement {
           ?disabled=${!this.projectId || this.syncing}
           @click=${this.onSync}
         >
-          ${this.syncing ? 'Syncing…' : 'Sync'}
+          ${this.syncing ? 'Syncing…' : isGitHub ? 'Pull GitHub' : 'Sync'}
         </lumi-button>
 
         <lumi-menu .items=${this.cadenceMenuItems()}>
@@ -561,7 +680,57 @@ export class BeadsExplorer extends LitElement {
           </lumi-box>
         </lumi-side-panel>
       </div>
+
+      <lumi-dialog
+        modal
+        heading="Open GitHub Repository"
+        primary-action="Open"
+        secondary-action="Cancel"
+        ?open=${this.githubDialogOpen}
+        @lumi-action=${this.onGitHubDialogAction}
+        @lumi-toggle=${(e: CustomEvent<{ open: boolean }>) => {
+          this.githubDialogOpen = e.detail.open;
+        }}
+      >
+        <lumi-flex direction="column" gap="m">
+          <lumi-text variant="body-small" muted>
+            Inspect any GitHub repository that exports its issues to <code>.beads/issues.jsonl</code>.
+          </lumi-text>
+          <lumi-text-input
+            label="Repository or GitHub URL"
+            placeholder="owner/repo or https://github.com/owner/repo"
+            supporting-text="Optional branch or tag: owner/repo@branch"
+            .value=${this.githubInput}
+            .error=${this.githubInputError}
+            @input=${(e: Event) => {
+              this.githubInput = (e.currentTarget as LumiTextInput).value;
+              if (this.githubInputError) this.githubInputError = null;
+            }}
+            @keydown=${this.onGitHubInputKeydown}
+          ></lumi-text-input>
+        </lumi-flex>
+      </lumi-dialog>
     `;
+  }
+}
+
+function loadRecentGitHubProjects(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_GH_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === 'string' && isGitHubProjectId(x));
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentGitHubProjects(ids: string[]) {
+  try {
+    localStorage.setItem(RECENT_GH_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
   }
 }
 

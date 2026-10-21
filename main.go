@@ -8,6 +8,8 @@
 // Configuration (environment variables):
 //
 //	BASE_GCS_URI       gs://bucket[/prefix] holding one Dolt remote per project (required)
+//	GITHUB_REPOS       comma-separated watched GitHub repos, e.g. owner/repo (optional)
+//	GITHUB_TOKEN       GitHub personal access token for private repos / rate limits (optional)
 //	PORT               listen port (default 8080)
 //	WORKSPACE_DIR      root for local workspaces (default /tmp/beads-workspaces)
 //	UI_DIR             directory of built UI assets (default ui/dist)
@@ -33,6 +35,8 @@ import (
 // config is the service configuration, read from the environment.
 type config struct {
 	baseURI         string
+	githubRepos     []ghRepo
+	githubToken     string
 	port            string
 	workspaceDir    string
 	uiDir           string
@@ -44,6 +48,7 @@ type config struct {
 func configFromEnv() (config, error) {
 	cfg := config{
 		baseURI:      os.Getenv("BASE_GCS_URI"),
+		githubToken:  os.Getenv("GITHUB_TOKEN"),
 		port:         envOr("PORT", "8080"),
 		workspaceDir: envOr("WORKSPACE_DIR", "/tmp/beads-workspaces"),
 		uiDir:        envOr("UI_DIR", "ui/dist"),
@@ -51,6 +56,11 @@ func configFromEnv() (config, error) {
 	if cfg.baseURI == "" {
 		return config{}, errors.New("BASE_GCS_URI is not set")
 	}
+	ghRepos, err := parseWatchedGitHubRepos(os.Getenv("GITHUB_REPOS"))
+	if err != nil {
+		return config{}, fmt.Errorf("parsing GITHUB_REPOS: %w", err)
+	}
+	cfg.githubRepos = ghRepos
 	durations := []struct {
 		name string
 		def  time.Duration
@@ -123,6 +133,7 @@ func run(ctx context.Context) error {
 		catalog:    newProjectCatalog(&gcsProjectLister{client: client, loc: loc}, cfg.projectCacheTTL),
 		workspaces: newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval),
 		runner:     runner,
+		github:     newGitHubSource(cfg.githubRepos, cfg.githubToken, cfg.pullInterval),
 		uiDir:      cfg.uiDir,
 	}
 	httpServer := &http.Server{

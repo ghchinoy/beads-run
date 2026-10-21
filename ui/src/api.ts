@@ -113,13 +113,94 @@ async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export interface ProjectCatalogResponse {
+  projects: string[];
+  github_projects: string[];
+}
+
+const GH_OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const GH_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const GH_REF_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+export function isGitHubProjectId(projectId: string): boolean {
+  return projectId.startsWith('gh:');
+}
+
+export function formatProjectLabel(projectId: string): string {
+  if (!isGitHubProjectId(projectId)) return projectId;
+  const parts = projectId.slice(3).split(':');
+  if (parts.length < 2) return projectId;
+  const [owner, repo, ref] = parts;
+  return ref && ref !== 'HEAD' ? `${owner}/${repo}@${ref}` : `${owner}/${repo}`;
+}
+
+/**
+ * Parses a GitHub repo reference (`owner/repo`, `owner/repo@ref`,
+ * `https://github.com/owner/repo`, or `gh:owner:repo`) into a canonical
+ * `gh:owner:repo[:ref]` project ID, or returns null if invalid.
+ */
+export function parseGitHubInput(raw: string): string | null {
+  let s = raw.trim();
+  if (!s) return null;
+
+  let owner = '';
+  let repo = '';
+  let ref = '';
+
+  if (s.startsWith('gh:')) {
+    const parts = s.slice(3).split(':');
+    if (parts.length < 2 || parts.length > 3) return null;
+    owner = parts[0];
+    repo = parts[1];
+    ref = parts[2] ?? '';
+  } else {
+    s = s
+      .replace(/^https?:\/\//i, '')
+      .replace(/^(www\.)?github\.com\//i, '')
+      .replace(/^\/+|\/+$/g, '');
+
+    const atIdx = s.indexOf('@');
+    if (atIdx !== -1) {
+      ref = s.slice(atIdx + 1);
+      s = s.slice(0, atIdx);
+    }
+
+    const segs = s.split('/');
+    if (segs.length < 2) return null;
+    owner = segs[0];
+    repo = segs[1].replace(/\.git$/i, '');
+    if (segs.length >= 4 && (segs[2] === 'tree' || segs[2] === 'blob') && !ref) {
+      ref = segs[3];
+    }
+  }
+
+  if (!GH_OWNER_RE.test(owner)) return null;
+  if (!GH_REPO_RE.test(repo) || repo === '.' || repo === '..') return null;
+  if (ref && ref !== 'HEAD') {
+    if (!GH_REF_RE.test(ref) || ref === '.' || ref === '..') return null;
+    return `gh:${owner}:${repo}:${ref}`;
+  }
+  return `gh:${owner}:${repo}`;
+}
+
 function projectPath(projectId: string, suffix: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/${suffix}`;
 }
 
+export async function fetchProjectCatalog(): Promise<ProjectCatalogResponse> {
+  const body = await getJSON<{
+    projects?: string[] | null;
+    github_projects?: string[] | null;
+  }>('/api/projects');
+  return {
+    projects: body.projects ?? [],
+    github_projects: body.github_projects ?? [],
+  };
+}
+
 export async function fetchProjects(): Promise<string[]> {
-  const body = await getJSON<{ projects: string[] | null }>('/api/projects');
-  return body.projects ?? [];
+  const catalog = await fetchProjectCatalog();
+  return catalog.projects;
 }
 
 export async function fetchIssues(projectId: string, all: boolean): Promise<ListedIssue[]> {
