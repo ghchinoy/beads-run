@@ -121,6 +121,37 @@ export interface ProjectCatalogResponse {
 const GH_OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GH_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const GH_REF_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const GH_SESSION_TOKEN_KEY = 'beads-run-gh-session-token';
+
+export function getGitHubToken(): string {
+  try {
+    return sessionStorage.getItem(GH_SESSION_TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setGitHubToken(token: string): void {
+  try {
+    const trimmed = token.trim();
+    if (trimmed) {
+      sessionStorage.setItem(GH_SESSION_TOKEN_KEY, trimmed);
+    } else {
+      sessionStorage.removeItem(GH_SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+function projectRequestInit(projectId: string, init?: RequestInit): RequestInit | undefined {
+  if (!isGitHubProjectId(projectId)) return init;
+  const token = getGitHubToken();
+  if (!token) return init;
+  const headers = new Headers(init?.headers);
+  headers.set('X-GitHub-Token', token);
+  return { ...init, headers };
+}
 
 export function isGitHubProjectId(projectId: string): boolean {
   return projectId.startsWith('gh:');
@@ -206,6 +237,7 @@ export async function fetchProjects(): Promise<string[]> {
 export async function fetchIssues(projectId: string, all: boolean): Promise<ListedIssue[]> {
   const env = await getJSON<Envelope<ListedIssue[] | null>>(
     projectPath(projectId, all ? 'issues/all' : 'issues'),
+    projectRequestInit(projectId),
   );
   return env.data ?? [];
 }
@@ -213,6 +245,7 @@ export async function fetchIssues(projectId: string, all: boolean): Promise<List
 export async function fetchIssue(projectId: string, issueId: string): Promise<IssueDetails | null> {
   const env = await getJSON<Envelope<IssueDetails[] | null>>(
     projectPath(projectId, `issues/${encodeURIComponent(issueId)}`),
+    projectRequestInit(projectId),
   );
   // bd show returns an array of matching issues.
   return env.data?.[0] ?? null;
@@ -223,18 +256,30 @@ export async function fetchGraph(projectId: string, all: boolean, asOf?: string)
   if (all) params.set('all', 'true');
   if (asOf) params.set('as_of', asOf);
   const q = params.toString();
-  return getJSON<IssueGraph>(projectPath(projectId, `graph${q ? `?${q}` : ''}`));
+  return getJSON<IssueGraph>(
+    projectPath(projectId, `graph${q ? `?${q}` : ''}`),
+    projectRequestInit(projectId),
+  );
 }
 
 export async function fetchTimeline(projectId: string): Promise<ProjectTimeline> {
-  return getJSON<ProjectTimeline>(projectPath(projectId, 'timeline'));
+  return getJSON<ProjectTimeline>(
+    projectPath(projectId, 'timeline'),
+    projectRequestInit(projectId),
+  );
 }
 
 export async function fetchEpics(projectId: string): Promise<EpicStatus[]> {
-  const env = await getJSON<Envelope<EpicStatus[] | null>>(projectPath(projectId, 'epics'));
+  const env = await getJSON<Envelope<EpicStatus[] | null>>(
+    projectPath(projectId, 'epics'),
+    projectRequestInit(projectId),
+  );
   return env.data ?? [];
 }
 
 export async function syncProject(projectId: string): Promise<void> {
-  await getJSON<unknown>(projectPath(projectId, 'sync'), { method: 'POST' });
+  await getJSON<unknown>(
+    projectPath(projectId, 'sync'),
+    projectRequestInit(projectId, { method: 'POST' }),
+  );
 }

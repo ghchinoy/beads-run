@@ -430,12 +430,22 @@ func (s *server) resolveGitHubRepoForce(w http.ResponseWriter, r *http.Request, 
 		writeError(r.Context(), w, http.StatusNotFound, "unknown project")
 		return nil, ghRepo{}, false
 	}
-	snap, err := s.github.Snapshot(r.Context(), repo, forceRefresh)
-	if errors.Is(err, errGitHubNotFound) {
+	userToken := r.Header.Get(userTokenHeader)
+	snap, isPrivate, err := s.github.Snapshot(r.Context(), repo, userToken, forceRefresh)
+	if isPrivate {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	switch {
+	case errors.Is(err, errInvalidGitHubToken):
+		writeError(r.Context(), w, http.StatusBadRequest, "invalid github token")
+		return nil, ghRepo{}, false
+	case errors.Is(err, errGitHubUnauthorized):
+		writeError(r.Context(), w, http.StatusUnauthorized, "github authentication failed; check token permissions")
+		return nil, ghRepo{}, false
+	case errors.Is(err, errGitHubNotFound):
 		writeError(r.Context(), w, http.StatusNotFound, "github repository or .beads/issues.jsonl not found")
 		return nil, ghRepo{}, false
-	}
-	if err != nil {
+	case err != nil:
 		slog.ErrorContext(r.Context(), "fetching github snapshot", "project", rawID, "error", err)
 		writeError(r.Context(), w, http.StatusBadGateway, "failed to fetch github issues")
 		return nil, ghRepo{}, false

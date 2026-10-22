@@ -58,10 +58,15 @@ Many repositories commit `.beads/issues.jsonl` to Git without configuring GCS Do
    - Requests use the canonical ID `gh:<owner>:<repo>` (or `gh:<owner>:<repo>:<ref>`) on the standard `/api/projects/{project_id}/...` endpoints.
 
 2. **In-Memory JSONL Engine (`parseIssuesJSONL`):**
-   - `githubSource` fetches `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/.beads/issues.jsonl` (falling back to `issues.jsonl`), bounded by a 10 MiB `io.LimitReader` and a 10-second timeout.
-   - If `GITHUB_TOKEN` is set in the environment, requests include `Authorization: Bearer <token>` for higher rate limits and private repository access.
+   - For **public unauthenticated** repositories, `githubSource` fetches `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/.beads/issues.jsonl` (falling back to `issues.jsonl`), bounded by a 10 MiB `io.LimitReader` and a 10-second timeout.
+   - For **authenticated** requests, `githubSource` calls the GitHub REST Contents API (`https://api.github.com/repos/<owner>/<repo>/contents/.beads/issues.jsonl`) with `Accept: application/vnd.github.raw+json` and `Authorization: Bearer <token>`.
    - `parseIssuesJSONL` parses each JSONL row in memory, synthesizes `parent` fields from `parent-child` dependencies, computes reverse `dependents[]` for the issue inspector, calculates epic completion rollups, and feeds `buildIssueGraph` (`graph.go`).
    - Parsed snapshots are cached in a bounded in-memory LRU (`maxCachedGHRepos = 64`) for `PULL_INTERVAL` (default `30s`). `POST /api/projects/gh:<owner>:<repo>/sync` forces an immediate re-fetch from GitHub.
+
+3. **Private Repository Security Model (`resolveAuth`):**
+   - **Watched-Repo Scoping (Confused Deputy Protection):** The server-wide `GITHUB_TOKEN` environment variable is **only** attached when the requested repository is in the configured `GITHUB_REPOS` allowlist. Unwatched ad-hoc repositories never use the server's token.
+   - **Per-Session User Token (`X-GitHub-Token`):** Users can optionally supply a personal access token in the **Open GitHub Repository** dialog (stored only in browser `sessionStorage` and sent via the `X-GitHub-Token` header).
+   - **Cache Key Isolation:** Snapshots fetched with a user token are keyed by `u:<sha256-prefix>:gh:<owner>:<repo>` and served with `Cache-Control: private, no-store`, ensuring one user's private repository cache can never be read by another caller.
 
 ---
 

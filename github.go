@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,9 +32,15 @@ const (
 	maxJSONLLineBytes = 2 << 20  // 2 MiB single JSONL line
 	maxCachedGHRepos  = 64
 	defaultGHRawURL   = "https://raw.githubusercontent.com"
+	defaultGHAPIURL   = "https://api.github.com"
+	userTokenHeader   = "X-GitHub-Token"
 )
 
-var errGitHubNotFound = errors.New("github .beads/issues.jsonl not found")
+var (
+	errGitHubNotFound     = errors.New("github .beads/issues.jsonl not found")
+	errGitHubUnauthorized = errors.New("github authentication failed")
+	errInvalidGitHubToken = errors.New("invalid github token")
+)
 
 // ghRepo identifies a GitHub repository and git ref.
 type ghRepo struct {
@@ -475,6 +482,7 @@ type ghCacheEntry struct {
 type githubSource struct {
 	client     *http.Client
 	rawBaseURL string
+	apiBaseURL string
 	token      string
 	ttl        time.Duration
 	watched    []ghRepo
@@ -488,7 +496,8 @@ func newGitHubSource(watched []ghRepo, token string, ttl time.Duration) *githubS
 	return &githubSource{
 		client:     &http.Client{Timeout: 10 * time.Second},
 		rawBaseURL: defaultGHRawURL,
-		token:      token,
+		apiBaseURL: defaultGHAPIURL,
+		token:      strings.TrimSpace(token),
 		ttl:        ttl,
 		watched:    watched,
 		now:        time.Now,
@@ -507,6 +516,44 @@ func (g *githubSource) WatchedIDs() []string {
 		ids[i] = r.ProjectID()
 	}
 	return ids
+}
+
+func (g *githubSource) isWatched(repo ghRepo) bool {
+	for _, w := range g.watched {
+		if strings.EqualFold(w.Owner, repo.Owner) && strings.EqualFold(w.Repo, repo.Repo) {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidTokenString(s string) bool {
+	if len(s) == 0 || len(s) > 512 {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *githubSource) resolveAuth(repo ghRepo, userToken string) (effectiveToken, cacheKey string, isPrivate bool, err error) {
+	userToken = strings.TrimSpace(userToken)
+	if userToken != "" {
+		if !isValidTokenString(userToken) {
+			return "", "", false, errInvalidGitHubToken
+		}
+		sum := sha256.Sum256([]byte(userToken))
+		return userToken, fmt.Sprintf("u:%x:%s", sum[:8], repo.ProjectID()), true, nil
+	}
+	// Only attach the server-wide GITHUB_TOKEN to explicitly watched
+	// repositories, preventing Confused Deputy probing of arbitrary private repos.
+	if g.token != "" && g.isWatched(repo) {
+		return g.token, "w:" + repo.ProjectID(), true, nil
+	}
+	return "", repo.ProjectID(), false, nil
 }
 
 func (g *githubSource) entry(key string) *ghCacheEntry {
@@ -537,35 +584,34 @@ func (g *githubSource) entry(key string) *ghCacheEntry {
 
 // Snapshot returns the parsed JSONL snapshot for repo, fetching it from GitHub
 // when not cached, expired, or forceRefresh is true.
-func (g *githubSource) Snapshot(ctx context.Context, repo ghRepo, forceRefresh bool) (*jsonlSnapshot, error) {
-	key := repo.ProjectID()
+func (g *githubSource) Snapshot(ctx context.Context, repo ghRepo, userToken string, forceRefresh bool) (*jsonlSnapshot, bool, error) {
+	token, key, isPrivate, err := g.resolveAuth(repo, userToken)
+	if err != nil {
+		return nil, false, err
+	}
 	e := g.entry(key)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	if !forceRefresh && e.snapshot != nil && g.now().Sub(e.fetchedAt) < g.ttl {
-		return e.snapshot, nil
+		return e.snapshot, isPrivate, nil
 	}
 
-	snap, err := g.fetchSnapshot(ctx, repo)
+	snap, err := g.fetchSnapshot(ctx, repo, token)
 	if err != nil {
 		if !forceRefresh && e.snapshot != nil {
-			slog.WarnContext(ctx, "github fetch failed; serving cached snapshot", "repo", key, "error", err)
+			slog.WarnContext(ctx, "github fetch failed; serving cached snapshot", "repo", repo.ProjectID(), "error", err)
 			e.fetchedAt = g.now()
-			return e.snapshot, nil
+			return e.snapshot, isPrivate, nil
 		}
-		return nil, err
+		return nil, isPrivate, err
 	}
 	e.snapshot = snap
 	e.fetchedAt = g.now()
-	return snap, nil
+	return snap, isPrivate, nil
 }
 
-func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo) (*jsonlSnapshot, error) {
-	base := strings.TrimSuffix(g.rawBaseURL, "/")
-	if base == "" {
-		base = defaultGHRawURL
-	}
+func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo, token string) (*jsonlSnapshot, error) {
 	ref := repo.Ref
 	if ref == "" {
 		ref = "HEAD"
@@ -573,20 +619,9 @@ func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo) (*jsonlSn
 
 	candidates := []string{".beads/issues.jsonl", "issues.jsonl"}
 	for _, relPath := range candidates {
-		rawURL := fmt.Sprintf("%s/%s/%s/%s/%s",
-			base,
-			url.PathEscape(repo.Owner),
-			url.PathEscape(repo.Repo),
-			url.PathEscape(ref),
-			relPath,
-		)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		req, err := g.buildFetchRequest(ctx, repo, ref, relPath, token)
 		if err != nil {
 			return nil, fmt.Errorf("building github request: %w", err)
-		}
-		req.Header.Set("User-Agent", "beads-run/1.0")
-		if g.token != "" {
-			req.Header.Set("Authorization", "Bearer "+g.token)
 		}
 
 		resp, err := g.client.Do(req)
@@ -596,6 +631,10 @@ func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo) (*jsonlSn
 		if resp.StatusCode == http.StatusNotFound {
 			_ = resp.Body.Close()
 			continue
+		}
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			_ = resp.Body.Close()
+			return nil, errGitHubUnauthorized
 		}
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
@@ -610,4 +649,49 @@ func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo) (*jsonlSn
 		return snap, nil
 	}
 	return nil, errGitHubNotFound
+}
+
+func (g *githubSource) buildFetchRequest(ctx context.Context, repo ghRepo, ref, relPath, token string) (*http.Request, error) {
+	if token != "" {
+		apiBase := strings.TrimSuffix(g.apiBaseURL, "/")
+		if apiBase == "" {
+			apiBase = defaultGHAPIURL
+		}
+		apiURL := fmt.Sprintf("%s/repos/%s/%s/contents/%s",
+			apiBase,
+			url.PathEscape(repo.Owner),
+			url.PathEscape(repo.Repo),
+			relPath,
+		)
+		if ref != "" && ref != "HEAD" {
+			apiURL += "?ref=" + url.QueryEscape(ref)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "beads-run/1.0")
+		req.Header.Set("Accept", "application/vnd.github.raw+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		req.Header.Set("Authorization", "Bearer "+token)
+		return req, nil
+	}
+
+	rawBase := strings.TrimSuffix(g.rawBaseURL, "/")
+	if rawBase == "" {
+		rawBase = defaultGHRawURL
+	}
+	rawURL := fmt.Sprintf("%s/%s/%s/%s/%s",
+		rawBase,
+		url.PathEscape(repo.Owner),
+		url.PathEscape(repo.Repo),
+		url.PathEscape(ref),
+		relPath,
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "beads-run/1.0")
+	return req, nil
 }

@@ -42,8 +42,10 @@ import {
   fetchIssues,
   fetchProjectCatalog,
   formatProjectLabel,
+  getGitHubToken,
   isGitHubProjectId,
   parseGitHubInput,
+  setGitHubToken,
   syncProject,
   type IssueDetails,
   type ListedIssue,
@@ -208,6 +210,7 @@ export class BeadsExplorer extends LitElement {
   @state() private theme: LumiThemePreference = readLumiThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
   @state() private githubInput = '';
+  @state() private githubTokenInput = '';
   @state() private githubInputError: string | null = null;
   /** Bumped on every refresh so self-fetching views reload. */
   @state() private refreshKey = 0;
@@ -276,7 +279,8 @@ export class BeadsExplorer extends LitElement {
   }
 
   private openGitHubDialog() {
-    this.githubInput = '';
+    this.githubInput = isGitHubProjectId(this.projectId) ? formatProjectLabel(this.projectId) : '';
+    this.githubTokenInput = getGitHubToken();
     this.githubInputError = null;
     this.githubDialogOpen = true;
   }
@@ -287,10 +291,15 @@ export class BeadsExplorer extends LitElement {
       this.githubInputError = 'Enter owner/repo or a https://github.com/owner/repo URL.';
       return false;
     }
+    setGitHubToken(this.githubTokenInput);
     this.githubInputError = null;
     this.githubDialogOpen = false;
     this.rememberGitHubProject(parsed);
-    this.selectProject(parsed);
+    if (parsed === this.projectId) {
+      void this.loadIssues();
+    } else {
+      this.selectProject(parsed);
+    }
     return true;
   }
 
@@ -705,6 +714,18 @@ export class BeadsExplorer extends LitElement {
             @input=${(e: Event) => {
               this.githubInput = (e.currentTarget as LumiTextInput).value;
               if (this.githubInputError) this.githubInputError = null;
+            }}
+            @keydown=${this.onGitHubInputKeydown}
+          ></lumi-text-input>
+          <lumi-text-input
+            type="password"
+            label="Personal Access Token"
+            caption="Optional (private repos)"
+            placeholder="github_pat_..."
+            supporting-text="Stored only in this browser tab (sessionStorage) and sent via X-GitHub-Token."
+            .value=${this.githubTokenInput}
+            @input=${(e: Event) => {
+              this.githubTokenInput = (e.currentTarget as LumiTextInput).value;
             }}
             @keydown=${this.onGitHubInputKeydown}
           ></lumi-text-input>

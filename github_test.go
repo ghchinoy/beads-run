@@ -121,11 +121,31 @@ func TestGitHubServerRoutes(t *testing.T) {
 	var hits atomic.Int32
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		auth := r.Header.Get("Authorization")
 		switch r.URL.Path {
-		case "/acme/demo/HEAD/.beads/issues.jsonl":
+		// Authenticated Contents API endpoint for watched repo acme/demo.
+		case "/repos/acme/demo/contents/.beads/issues.jsonl":
+			if auth != "Bearer server-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(sampleJSONL))
+		// Authenticated Contents API endpoint for ad-hoc private repo acme/secret.
+		// Even if server-token would work on GitHub, beads-run must NOT send
+		// server-token for an unwatched repo (Confused Deputy protection).
+		case "/repos/acme/secret/contents/.beads/issues.jsonl":
+			if auth == "Bearer user-secret-token" || auth == "Bearer server-token" {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(sampleJSONL))
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		// Unauthenticated raw endpoint for public fallback repo.
 		case "/acme/fallback/HEAD/issues.jsonl":
+			if auth != "" {
+				t.Errorf("unwatched public repo received unexpected Authorization header %q", auth)
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(sampleJSONL))
 		default:
@@ -138,8 +158,9 @@ func TestGitHubServerRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseWatchedGitHubRepos: %v", err)
 	}
-	ghSrc := newGitHubSource(watched, "test-token", time.Hour)
+	ghSrc := newGitHubSource(watched, "server-token", time.Hour)
 	ghSrc.rawBaseURL = ghServer.URL
+	ghSrc.apiBaseURL = ghServer.URL
 	ghSrc.client = ghServer.Client()
 
 	runner := &fakeRunner{}
@@ -151,6 +172,7 @@ func TestGitHubServerRoutes(t *testing.T) {
 		name       string
 		method     string
 		path       string
+		userToken  string
 		wantStatus int
 		wantBody   string
 	}{
@@ -225,6 +247,36 @@ func TestGitHubServerRoutes(t *testing.T) {
 			wantBody:   `"gh-epic"`,
 		},
 		{
+			name:       "unwatched private repo does not use server GITHUB_TOKEN (confused deputy protection)",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:secret/issues",
+			wantStatus: http.StatusNotFound,
+			wantBody:   `.beads/issues.jsonl not found`,
+		},
+		{
+			name:       "unwatched private repo succeeds with valid user X-GitHub-Token",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:secret/issues",
+			userToken:  "user-secret-token",
+			wantStatus: http.StatusOK,
+			wantBody:   `"gh-1"`,
+		},
+		{
+			name:       "unwatched private repo cache is isolated from unauthenticated caller",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:secret/issues",
+			wantStatus: http.StatusNotFound,
+			wantBody:   `.beads/issues.jsonl not found`,
+		},
+		{
+			name:       "unwatched private repo with bad user token returns 401",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:secret/issues",
+			userToken:  "wrong-token",
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   `"github authentication failed`,
+		},
+		{
 			name:       "github missing repo returns 404",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:missing/issues",
@@ -250,6 +302,9 @@ func TestGitHubServerRoutes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+			if tc.userToken != "" {
+				req.Header.Set(userTokenHeader, tc.userToken)
+			}
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 
