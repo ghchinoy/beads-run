@@ -122,31 +122,122 @@ const GH_OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GH_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const GH_REF_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const GH_SESSION_TOKEN_KEY = 'beads-run-gh-session-token';
+const GH_SESSION_TOKENS_KEY = 'beads-run-gh-session-tokens';
+const GH_SAVED_TOKENS_KEY = 'beads-run-gh-saved-tokens';
 
-export function getGitHubToken(): string {
+export interface GitHubTokenEntry {
+  token: string;
+  remembered: boolean;
+}
+
+/** Normalizes `gh:Owner:Repo[:ref]` to lowercase `owner/repo`. */
+export function githubRepoKey(projectId: string): string {
+  if (!isGitHubProjectId(projectId)) return '';
+  const parts = projectId.slice(3).split(':');
+  if (parts.length < 2) return '';
+  return `${parts[0].toLowerCase()}/${parts[1].toLowerCase()}`;
+}
+
+function readTokenMap(storage: Storage, key: string): Record<string, string> {
   try {
-    return sessionStorage.getItem(GH_SESSION_TOKEN_KEY) ?? '';
+    const raw = storage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
   } catch {
-    return '';
+    return {};
   }
 }
 
-export function setGitHubToken(token: string): void {
+function writeTokenMap(storage: Storage, key: string, map: Record<string, string>): void {
   try {
-    const trimmed = token.trim();
-    if (trimmed) {
-      sessionStorage.setItem(GH_SESSION_TOKEN_KEY, trimmed);
+    if (Object.keys(map).length === 0) {
+      storage.removeItem(key);
     } else {
-      sessionStorage.removeItem(GH_SESSION_TOKEN_KEY);
+      storage.setItem(key, JSON.stringify(map));
     }
   } catch {
     // Ignore storage errors in restricted environments.
   }
 }
 
+export function getGitHubTokenEntry(projectId?: string): GitHubTokenEntry {
+  const repoKey = projectId ? githubRepoKey(projectId) : '';
+  const ownerPrefix = repoKey ? `${repoKey.split('/')[0]}/*` : '';
+
+  try {
+    const sessionMap = readTokenMap(sessionStorage, GH_SESSION_TOKENS_KEY);
+    if (repoKey && sessionMap[repoKey]) {
+      return { token: sessionMap[repoKey], remembered: false };
+    }
+    if (ownerPrefix && sessionMap[ownerPrefix]) {
+      return { token: sessionMap[ownerPrefix], remembered: false };
+    }
+
+    const savedMap = readTokenMap(localStorage, GH_SAVED_TOKENS_KEY);
+    if (repoKey && savedMap[repoKey]) {
+      return { token: savedMap[repoKey], remembered: true };
+    }
+    if (ownerPrefix && savedMap[ownerPrefix]) {
+      return { token: savedMap[ownerPrefix], remembered: true };
+    }
+
+    if (sessionMap['*']) {
+      return { token: sessionMap['*'], remembered: false };
+    }
+    if (savedMap['*']) {
+      return { token: savedMap['*'], remembered: true };
+    }
+    const legacy = sessionStorage.getItem(GH_SESSION_TOKEN_KEY)?.trim() ?? '';
+    if (legacy) {
+      return { token: legacy, remembered: false };
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  return { token: '', remembered: false };
+}
+
+export function getGitHubToken(projectId?: string): string {
+  return getGitHubTokenEntry(projectId).token;
+}
+
+export function hasGitHubToken(projectId: string): boolean {
+  return Boolean(getGitHubToken(projectId));
+}
+
+export function setGitHubTokenForProject(projectId: string, token: string, remember = false): void {
+  const repoKey = githubRepoKey(projectId) || '*';
+  const trimmed = token.trim();
+  try {
+    const sessionMap = readTokenMap(sessionStorage, GH_SESSION_TOKENS_KEY);
+    const savedMap = readTokenMap(localStorage, GH_SAVED_TOKENS_KEY);
+    delete sessionMap[repoKey];
+    delete savedMap[repoKey];
+    if (trimmed) {
+      if (remember) {
+        savedMap[repoKey] = trimmed;
+      } else {
+        sessionMap[repoKey] = trimmed;
+      }
+    }
+    writeTokenMap(sessionStorage, GH_SESSION_TOKENS_KEY, sessionMap);
+    writeTokenMap(localStorage, GH_SAVED_TOKENS_KEY, savedMap);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 function projectRequestInit(projectId: string, init?: RequestInit): RequestInit | undefined {
   if (!isGitHubProjectId(projectId)) return init;
-  const token = getGitHubToken();
+  const token = getGitHubToken(projectId);
   if (!token) return init;
   const headers = new Headers(init?.headers);
   headers.set('X-GitHub-Token', token);

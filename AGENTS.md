@@ -8,10 +8,24 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
 > configured as `origin`) — separate from `refs/heads/*` where your code lives.
 > `.beads/issues.jsonl` is a passive export, not the wire protocol.
 >
-> See [docs/onboarding.md](docs/onboarding.md) for bucket federation setup and
+> See [docs/architecture.md](docs/architecture.md) for how `beads-run` discovers
+> and serves projects, [docs/onboarding.md](docs/onboarding.md) for bucket
+> federation setup, and
 > [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
 > for general anti-patterns (don't treat JSONL as the source of truth; don't
 > `bd import` during normal operation).
+
+## Service & UI Architecture Notes
+
+- **Dual Project Sources (`docs/architecture.md`):**
+  1. **GCS Federated Projects (`<project-id>`):** Dynamically discovered by listing immediate sub-prefixes under `BASE_GCS_URI` (`gcs.go`), lazily cloned on first request via `bd init --remote` (`workspace.go`), and supports Dolt `AS OF` historical graph replay (`server.go`).
+  2. **GitHub `.beads/issues.jsonl` Projects (`gh:<owner>:<repo>[:<ref>]`):** Configured via `GITHUB_REPOS` ("Watched") or opened ad-hoc via the UI/URL (`?github=owner/repo`). Fetched over HTTPS and parsed purely in Go memory (`github.go`) without invoking `bd` subprocesses or touching disk.
+- **Private GitHub Repo Security (`github.go`):**
+  - Authenticated GitHub fetches use the REST Contents API (`Accept: application/vnd.github.raw+json`).
+  - The server-wide `GITHUB_TOKEN` is strictly scoped to repositories in `GITHUB_REPOS` (preventing Confused Deputy probing of arbitrary private repos).
+  - Ad-hoc private repos use a per-user `X-GitHub-Token` header with SHA-256-isolated in-memory cache keys (`u:<hash>:gh:<owner>:<repo>`) and `Cache-Control: private, no-store`.
+- **UI Design System (`ui/`):**
+  - Built with Lit 3 and **Luminous (`@ghchinoy/luminous-lit`)**, vendored as a local tarball in `ui/vendor/ghchinoy-luminous-lit-*.tgz` (and copied into the Docker build stage before `npm ci` in `Dockerfile`). When upgrading Luminous, pack the updated `.tgz` into `ui/vendor/` and update `ui/package.json`.
 
 ## Quick Reference
 

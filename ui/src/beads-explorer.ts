@@ -42,10 +42,11 @@ import {
   fetchIssues,
   fetchProjectCatalog,
   formatProjectLabel,
-  getGitHubToken,
+  getGitHubTokenEntry,
+  hasGitHubToken,
   isGitHubProjectId,
   parseGitHubInput,
-  setGitHubToken,
+  setGitHubTokenForProject,
   syncProject,
   type IssueDetails,
   type ListedIssue,
@@ -209,8 +210,10 @@ export class BeadsExplorer extends LitElement {
   @state() private refreshCadence = 10_000;
   @state() private theme: LumiThemePreference = readLumiThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
+  @state() private githubDialogEditing = false;
   @state() private githubInput = '';
   @state() private githubTokenInput = '';
+  @state() private githubRememberToken = false;
   @state() private githubInputError: string | null = null;
   /** Bumped on every refresh so self-fetching views reload. */
   @state() private refreshKey = 0;
@@ -241,9 +244,6 @@ export class BeadsExplorer extends LitElement {
       this.error = `Failed to load projects: ${errorMessage(e)}`;
     }
     if (this.projectId) {
-      if (isGitHubProjectId(this.projectId)) {
-        this.rememberGitHubProject(this.projectId);
-      }
       await this.loadIssues();
       if (this.selectedId) void this.loadDetails(this.selectedId);
     }
@@ -278,9 +278,33 @@ export class BeadsExplorer extends LitElement {
     saveRecentGitHubProjects(next);
   }
 
-  private openGitHubDialog() {
-    this.githubInput = isGitHubProjectId(this.projectId) ? formatProjectLabel(this.projectId) : '';
-    this.githubTokenInput = getGitHubToken();
+  private removeRecentGitHubProject(id: string) {
+    setGitHubTokenForProject(id, '', false);
+    const next = this.recentGithubProjects.filter((p) => p !== id);
+    this.recentGithubProjects = next;
+    saveRecentGitHubProjects(next);
+    if (this.projectId === id) {
+      this.projectId = '';
+      this.issues = [];
+      this.selectedId = '';
+      this.selected = null;
+      this.error = '';
+      this.writeURL();
+    }
+  }
+
+  private clearRecentGitHubProjects() {
+    this.recentGithubProjects = [];
+    saveRecentGitHubProjects([]);
+  }
+
+  private openGitHubDialog(editProjectId?: string) {
+    const targetId = editProjectId && isGitHubProjectId(editProjectId) ? editProjectId : '';
+    this.githubDialogEditing = Boolean(targetId);
+    this.githubInput = targetId ? formatProjectLabel(targetId) : '';
+    const entry = getGitHubTokenEntry(targetId || undefined);
+    this.githubTokenInput = entry.token;
+    this.githubRememberToken = entry.remembered;
     this.githubInputError = null;
     this.githubDialogOpen = true;
   }
@@ -291,7 +315,7 @@ export class BeadsExplorer extends LitElement {
       this.githubInputError = 'Enter owner/repo or a https://github.com/owner/repo URL.';
       return false;
     }
-    setGitHubToken(this.githubTokenInput);
+    setGitHubTokenForProject(parsed, this.githubTokenInput, this.githubRememberToken);
     this.githubInputError = null;
     this.githubDialogOpen = false;
     this.rememberGitHubProject(parsed);
@@ -335,6 +359,9 @@ export class BeadsExplorer extends LitElement {
     if (!silent) this.loading = true;
     try {
       this.issues = await fetchIssues(this.projectId, this.showAll);
+      if (isGitHubProjectId(this.projectId)) {
+        this.rememberGitHubProject(this.projectId);
+      }
       this.refreshKey++;
       this.error = '';
     } catch (e) {
@@ -467,7 +494,7 @@ export class BeadsExplorer extends LitElement {
             type: 'selection',
             selectionType: 'single',
             label: formatProjectLabel(p),
-            badge: 'GitHub',
+            badge: hasGitHubToken(p) ? 'GitHub · Token' : 'GitHub',
             selected: p === this.projectId,
             onSelect: () => this.selectProject(p),
           }),
@@ -482,6 +509,32 @@ export class BeadsExplorer extends LitElement {
       icon: 'add',
       onClick: () => this.openGitHubDialog(),
     });
+    if (isGitHubProjectId(this.projectId)) {
+      items.push({
+        type: 'action',
+        label: hasGitHubToken(this.projectId) ? 'Edit GitHub Repo / Token…' : 'Set GitHub Token…',
+        icon: 'lock',
+        onClick: () => this.openGitHubDialog(this.projectId),
+      });
+      if (recentOneOffs.includes(this.projectId)) {
+        const target = this.projectId;
+        items.push({
+          type: 'action',
+          label: `Remove ${formatProjectLabel(target)} from Recent`,
+          icon: 'remove',
+          destructive: true,
+          onClick: () => this.removeRecentGitHubProject(target),
+        });
+      }
+    }
+    if (recentOneOffs.length > 0) {
+      items.push({
+        type: 'action',
+        label: 'Clear Recent GitHub Repos',
+        icon: 'close',
+        onClick: () => this.clearRecentGitHubProjects(),
+      });
+    }
     return items;
   }
 
@@ -538,6 +591,34 @@ export class BeadsExplorer extends LitElement {
     if (this.loading && !this.issues.length) {
       return this.renderGlimmer();
     }
+    if (!this.issues.length && this.error && isGitHubProjectId(this.projectId)) {
+      const isRecent = this.recentGithubProjects.includes(this.projectId);
+      return html`<div class="empty">
+        ${renderIcon('lock', 'xl')}
+        <lumi-text variant="body-large">
+          Unable to read <code>.beads/issues.jsonl</code> from <strong>${formatProjectLabel(this.projectId)}</strong>.
+        </lumi-text>
+        <lumi-text variant="body-small" muted>
+          If this is a private repository (or your session token expired), configure a Personal Access Token with
+          <code>Contents: Read-only</code> access.
+        </lumi-text>
+        <lumi-flex gap="s" wrap="wrap" justify="center">
+          <lumi-button variant="tonal" size="s" icon="lock" @click=${() => this.openGitHubDialog(this.projectId)}>
+            ${hasGitHubToken(this.projectId) ? 'Update Token…' : 'Set Personal Access Token…'}
+          </lumi-button>
+          ${isRecent
+            ? html`<lumi-button
+                variant="on-surface"
+                size="s"
+                icon="remove"
+                @click=${() => this.removeRecentGitHubProject(this.projectId)}
+              >
+                Remove from Recent
+              </lumi-button>`
+            : nothing}
+        </lumi-flex>
+      </div>`;
+    }
     switch (this.view) {
       case 'tree':
         return html`<beads-tree .issues=${this.issues} .selectedId=${this.selectedId}></beads-tree>`;
@@ -584,7 +665,19 @@ export class BeadsExplorer extends LitElement {
           </lumi-button>
         </lumi-menu>
 
-        ${isGitHub ? html`<lumi-badge tone="accent">GitHub</lumi-badge>` : nothing}
+        ${isGitHub
+          ? html`
+              <lumi-badge tone="accent">GitHub</lumi-badge>
+              <lumi-button
+                variant="on-surface"
+                size="s"
+                icon=${hasGitHubToken(this.projectId) ? 'verifiedUser' : 'lock'}
+                @click=${() => this.openGitHubDialog(this.projectId)}
+              >
+                ${hasGitHubToken(this.projectId) ? 'Token active' : 'Set token…'}
+              </lumi-button>
+            `
+          : nothing}
 
         <lumi-button
           variant="on-surface"
@@ -692,8 +785,8 @@ export class BeadsExplorer extends LitElement {
 
       <lumi-dialog
         modal
-        heading="Open GitHub Repository"
-        primary-action="Open"
+        heading=${this.githubDialogEditing ? 'Edit GitHub Repository & Token' : 'Open GitHub Repository'}
+        primary-action=${this.githubDialogEditing ? 'Save & Reload' : 'Open'}
         secondary-action="Cancel"
         ?open=${this.githubDialogOpen}
         @lumi-action=${this.onGitHubDialogAction}
@@ -722,13 +815,34 @@ export class BeadsExplorer extends LitElement {
             label="Personal Access Token"
             caption="Optional (private repos)"
             placeholder="github_pat_..."
-            supporting-text="Stored only in this browser tab (sessionStorage) and sent via X-GitHub-Token."
+            supporting-text="Leave blank for public repos, or clear to remove a saved token."
             .value=${this.githubTokenInput}
             @input=${(e: Event) => {
               this.githubTokenInput = (e.currentTarget as LumiTextInput).value;
             }}
             @keydown=${this.onGitHubInputKeydown}
-          ></lumi-text-input>
+          >
+            ${this.githubTokenInput
+              ? html`<lumi-icon-button
+                  slot="trailing"
+                  size="s"
+                  variant="on-surface"
+                  icon="close"
+                  aria-label="Clear token"
+                  @click=${() => {
+                    this.githubTokenInput = '';
+                  }}
+                ></lumi-icon-button>`
+              : nothing}
+          </lumi-text-input>
+          <lumi-switch
+            ?checked=${this.githubRememberToken}
+            @lumi-change=${(e: CustomEvent<{ checked: boolean }>) => {
+              this.githubRememberToken = e.detail.checked;
+            }}
+          >
+            Remember token in this browser (localStorage)
+          </lumi-switch>
         </lumi-flex>
       </lumi-dialog>
     `;
