@@ -1,83 +1,105 @@
 # Beads Run
 
-A lightweight, stateless Cloud Run service that serves a web UI and an HTTP
-API over [beads](https://github.com/steveyegge/beads) (`bd`) issue trackers
-federated through a Google Cloud Storage bucket.
+A lightweight, stateless Cloud Run service that serves a web UI (`Beads Explorer`)
+and an HTTP API over [beads](https://github.com/steveyegge/beads) (`bd`) issue
+trackers across two sources:
 
-Each project is a Dolt remote at `$BASE_GCS_URI/<project_id>`. The service
-discovers projects by listing the bucket, clones each one on first use with
-`bd init --remote`, and answers requests by running `bd` against that local
-copy.
+1. **GCS Federated Projects**: Dolt remotes under `$BASE_GCS_URI/<project_id>`,
+   discovered dynamically from the bucket, lazily cloned with `bd init --remote`,
+   and queried with `bd` (including Dolt `AS OF` commit history replay).
+2. **GitHub `.beads/issues.jsonl` Repositories**: Configured via `GITHUB_REPOS`
+   ("Watched GitHub Repos") or opened on demand (`gh:<owner>:<repo>[:<ref>]` or
+   `/?github=owner/repo`) and parsed purely in Go memory without invoking `bd`.
 
 **New project?** See **[docs/onboarding.md](docs/onboarding.md)** to federate a
-beads project to the bucket so it shows up here.
+beads project to the bucket, or **[docs/architecture.md](docs/architecture.md)**
+for how GCS discovery, GitHub ingestion, and private repo authentication work.
 
 ## Features
 
-- **Beads Explorer UI** (Lit + Web Awesome) at `/`. A shared detail pane
-  shows the selected issue's dependencies and dependents. It has four views:
-  - **Tree**: parent/child hierarchy, color-coded by priority. Expanded
-    nodes stay expanded across auto-refreshes.
+- **Beads Explorer UI** (Lit 3 + Luminous `@ghchinoy/luminous-lit`) at `/`. A
+  responsive detail side panel shows the selected issue's dependencies and
+  dependents. It has four views:
+  - **Tree**: parent/child hierarchy, color-coded by priority with animated
+    disclosure chevrons. Expanded nodes stay expanded across auto-refreshes.
   - **Graph**: dependency graph built with Cytoscape.js and an ELK layered
-    layout. Epics are drawn as boxes around their children; *blocks* edges
-    point in execution order, *relates-to* edges are dashed, and nodes are
-    colored by status.
+    layout, plus an interactive **Dolt commit time-scrubber** (`1x` / `2x` / `4x`
+    playback) for federated projects. Epics are drawn as boxes around their
+    children; *blocks* edges point in execution order, *relates-to* edges are
+    dashed, and nodes are colored by status.
   - **Board**: Kanban columns by status.
   - **Timeline**: epic progress bars, daily created/closed throughput, and a
     created → started → closed Gantt chart.
+- **GitHub `.beads/issues.jsonl` & Private Repo Support**: open any public or
+  private GitHub repository with a `.beads/issues.jsonl` export. Private ad-hoc
+  repos support per-repo/org Personal Access Tokens (`X-GitHub-Token`) stored in
+  `sessionStorage` (or optionally remembered in `localStorage`) with SHA-256
+  isolated server cache keys.
 - **Shareable URLs**: the project, view, filter, and selected issue are kept
-  in the query string, e.g. `/?project=my-proj&view=graph&issue=my-proj-abc`.
-- **Lazy, cached workspaces**: each project is cloned on first request and
-  pulled at most once per `PULL_INTERVAL`. bd calls for one project run one
+  in the query string, e.g. `/?project=my-proj&view=graph&issue=my-proj-abc`
+  or `/?github=owner/repo`.
+- **Lazy, cached workspaces**: each federated project is cloned on first request
+  and pulled at most once per `PULL_INTERVAL`. `bd` calls for one project run one
   at a time; different projects run in parallel.
-- **Mostly read-only**: the only write is `POST /sync`, which runs
-  `bd sync`.
+- **Mostly read-only**: the only write is `POST /sync`, which runs `bd sync` for
+  federated projects or forces a fresh `.beads/issues.jsonl` fetch for GitHub
+  projects.
 
 ## Architecture
 
 ![Architecture](docs/architecture.webp)
 
-Source: [docs/architecture.dot](docs/architecture.dot).
+Source: [docs/architecture.dot](docs/architecture.dot). Full design notes:
+[docs/architecture.md](docs/architecture.md).
 
 | File | Responsibility |
 |---|---|
 | `main.go` | Configuration, startup, graceful shutdown |
-| `server.go` | Routes, input validation, error mapping |
+| `server.go` | Routes, input validation, Dolt `AS OF` time-travel, error mapping |
 | `workspace.go` | Lazy clone + throttled pull, per-project locking |
 | `bd.go` | `bd` subprocess runner (timeouts, captured stderr), JSON types |
-| `gcs.go` | `gs://` parsing, project listing and cache |
-| `graph.go` | bd issues → Cytoscape elements |
-| `ui/` | Explorer web app (`ui/src/beads-*.ts`) |
+| `gcs.go` | `gs://` parsing, dynamic bucket prefix listing and cache |
+| `github.go` | GitHub `.beads/issues.jsonl` fetcher, in-memory parser, auth & LRU cache |
+| `graph.go` | `bd` issues → Cytoscape elements |
+| `ui/` | Explorer web app (`ui/src/beads-*.ts`, Lit 3 + `@ghchinoy/luminous-lit`) |
 
 ## API
 
-Project and issue IDs must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`. An ID
-that doesn't match returns `400`; a project that isn't in the bucket returns
-`404`. Error responses look like `{"error": "..."}`, and server-side details
-are only logged. bd responses use bd's envelope: `{"data": ..., "schema_version": 1}`.
+Project IDs are either federated bucket IDs (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+or GitHub project IDs (`gh:<owner>:<repo>[:<ref>]`). An invalid ID returns `400`;
+an unknown project or missing `.beads/issues.jsonl` returns `404` (`401` if GitHub
+rejects a token). Error responses look like `{"error": "..."}`, and server-side
+details are only logged. `bd` responses use `bd`'s envelope:
+`{"data": ..., "schema_version": 1}`.
+
+For private ad-hoc GitHub repositories, pass a GitHub Personal Access Token via
+the `X-GitHub-Token` request header.
 
 | Method & path | Description |
 |---|---|
 | `GET /` | Beads Explorer UI |
 | `GET /healthz` | Liveness check |
-| `GET /api/projects` | `{"projects": [...]}` discovered under `BASE_GCS_URI` |
+| `GET /api/projects` | `{"projects": [...], "github_projects": [...]}` from `BASE_GCS_URI` and `GITHUB_REPOS` |
 | `GET /api/projects/{id}/issues` | Open, in-progress, blocked, and deferred issues (`bd list`, no row limit) |
 | `GET /api/projects/{id}/issues/all` | All issues, including closed |
-| `GET /api/projects/{id}/issues/{issue_id}` | One issue with its dependencies (`bd show`); `404` if not found |
-| `GET /api/projects/{id}/graph[?all=true]` | Cytoscape elements: `{"nodes": [...], "edges": [...]}` |
+| `GET /api/projects/{id}/issues/{issue_id}` | One issue with its dependencies and dependents (`bd show`); `404` if not found |
+| `GET /api/projects/{id}/graph[?all=true&as_of=<hash>]` | Cytoscape elements: `{"nodes": [...], "edges": [...]}` (supports Dolt `AS OF` commit hash) |
+| `GET /api/projects/{id}/timeline` | Dolt commit history (`{"commits": [...], "total_commits": N, "flattened": bool}`) |
 | `GET /api/projects/{id}/epics` | Epic completion (`bd epic status`) |
 | `GET /api/projects/{id}/status` | Summary counts (`bd status`) |
-| `POST /api/projects/{id}/sync` | One `bd sync` cycle; `409` on merge conflict, `503` + `Retry-After` when busy |
+| `POST /api/projects/{id}/sync` | Runs `bd sync` (federated) or refreshes `.beads/issues.jsonl` cache (GitHub) |
 
 ## Configuration
 
 | Variable | Default | Description |
 |---|---|---|
 | `BASE_GCS_URI` | *(required)* | `gs://bucket[/prefix]` holding one Dolt remote per project |
+| `GITHUB_REPOS` | *(optional)* | Comma-separated watched GitHub repos (`owner/repo` or `owner/repo@ref`) |
+| `GITHUB_TOKEN` | *(optional)* | GitHub PAT used strictly for repositories listed in `GITHUB_REPOS` |
 | `PORT` | `8080` | Listen port |
-| `WORKSPACE_DIR` | `/tmp/beads-workspaces` | Where projects are cloned |
+| `WORKSPACE_DIR` | `/tmp/beads-workspaces` | Where federated projects are cloned |
 | `UI_DIR` | `ui/dist` | Built UI assets |
-| `PULL_INTERVAL` | `30s` | Minimum time between pulls per project |
+| `PULL_INTERVAL` | `30s` | Minimum time between pulls/fetches per project |
 | `BD_TIMEOUT` | `2m` | Deadline for each `bd` invocation |
 | `PROJECT_CACHE_TTL` | `1m` | How long the bucket listing is cached |
 
@@ -96,8 +118,9 @@ make check                                    # gofmt, vet, golangci-lint, tests
 cd ui && npm run dev                          # UI hot reload, proxies /api to :8080
 ```
 
-The Explorer's icons come from the Font Awesome CDN, so the browser needs
-internet access.
+All UI fonts (`Google Sans Flex`, `Google Sans Code`) and icons are bundled
+hermetically via `@ghchinoy/luminous-lit` (`ui/vendor/ghchinoy-luminous-lit-0.17.3.tgz`)
+with no external CDN dependencies.
 
 ## Deployment to Cloud Run
 

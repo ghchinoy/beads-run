@@ -460,6 +460,7 @@ export class BeadsExplorer extends LitElement {
             type: 'selection',
             selectionType: 'single',
             label: p,
+            icon: 'database',
             selected: p === this.projectId,
             onSelect: () => this.selectProject(p),
           }),
@@ -476,6 +477,7 @@ export class BeadsExplorer extends LitElement {
             type: 'selection',
             selectionType: 'single',
             label: formatProjectLabel(p),
+            icon: 'code',
             badge: 'GitHub',
             selected: p === this.projectId,
             onSelect: () => this.selectProject(p),
@@ -494,6 +496,7 @@ export class BeadsExplorer extends LitElement {
             type: 'selection',
             selectionType: 'single',
             label: formatProjectLabel(p),
+            icon: 'code',
             badge: hasGitHubToken(p) ? 'GitHub · Token' : 'GitHub',
             selected: p === this.projectId,
             onSelect: () => this.selectProject(p),
@@ -579,7 +582,7 @@ export class BeadsExplorer extends LitElement {
     void LAZY_VIEWS[this.view]?.();
     if (!this.projectId) {
       return html`<div class="empty">
-        ${renderIcon('folder', 'xl')}
+        ${renderIcon('folderOpen', 'xl')}
         <lumi-text variant="body-large" muted>
           Select a federated project or open a GitHub repository with a .beads/issues.jsonl export.
         </lumi-text>
@@ -660,7 +663,13 @@ export class BeadsExplorer extends LitElement {
         </div>
 
         <lumi-menu .items=${this.projectMenuItems()}>
-          <lumi-button slot="trigger" variant="tonal" size="s" icon="folder" trailing-icon="chevronDown">
+          <lumi-button
+            slot="trigger"
+            variant="tonal"
+            size="s"
+            icon=${isGitHub ? 'code' : this.projectId ? 'database' : 'folderOpen'}
+            trailing-icon="chevronDown"
+          >
             ${projectLabel}
           </lumi-button>
         </lumi-menu>

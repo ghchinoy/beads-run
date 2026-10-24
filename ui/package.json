@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ghchinoy/luminous-lit": "file:./vendor/ghchinoy-luminous-lit-0.15.0.tgz",
+    "@ghchinoy/luminous-lit": "file:./vendor/ghchinoy-luminous-lit-0.17.3.tgz",
     "cytoscape": "^3.34.3",
     "cytoscape-elk": "^2.3.0",
     "echarts": "^6.1.0",

@@ -174,7 +174,7 @@ export class BeadsTree extends LitElement {
             ? html`<lumi-icon-button
                 size="xs"
                 variant="on-surface-variant"
-                icon=${isExpanded ? 'chevronDown' : 'chevronRight'}
+                .expanded=${isExpanded}
                 aria-label=${isExpanded ? `Collapse ${issue.id}` : `Expand ${issue.id}`}
                 @click=${(e: Event) => this.toggleExpand(issue.id, e)}
               ></lumi-icon-button>`

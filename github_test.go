@@ -112,6 +112,12 @@ func TestParseWatchedGitHubRepos(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
 func TestGitHubServerRoutes(t *testing.T) {
 	const sampleJSONL = `
 {"_type":"issue","id":"gh-epic","title":"Epic One","status":"open","priority":1,"issue_type":"epic"}
@@ -119,7 +125,7 @@ func TestGitHubServerRoutes(t *testing.T) {
 {"_type":"issue","id":"gh-2","title":"Closed Blocker","status":"closed","priority":1,"issue_type":"bug","dependencies":[{"issue_id":"gh-2","depends_on_id":"gh-epic","type":"parent-child"}]}
 `
 	var hits atomic.Int32
-	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ghHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		auth := r.Header.Get("Authorization")
 		switch r.URL.Path {
@@ -151,17 +157,22 @@ func TestGitHubServerRoutes(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	defer ghServer.Close()
+	})
 
 	watched, err := parseWatchedGitHubRepos("acme/demo")
 	if err != nil {
 		t.Fatalf("parseWatchedGitHubRepos: %v", err)
 	}
 	ghSrc := newGitHubSource(watched, "server-token", time.Hour)
-	ghSrc.rawBaseURL = ghServer.URL
-	ghSrc.apiBaseURL = ghServer.URL
-	ghSrc.client = ghServer.Client()
+	ghSrc.rawBaseURL = "https://raw.github.test"
+	ghSrc.apiBaseURL = "https://api.github.test"
+	ghSrc.client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			ghHandler.ServeHTTP(rec, r)
+			return rec.Result(), nil
+		}),
+	}
 
 	runner := &fakeRunner{}
 	srv := newTestServer(t, runner)

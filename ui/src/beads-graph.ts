@@ -7,6 +7,8 @@ import '@ghchinoy/luminous-lit/components/lumi-box';
 import '@ghchinoy/luminous-lit/components/lumi-button';
 import '@ghchinoy/luminous-lit/components/lumi-flex';
 import '@ghchinoy/luminous-lit/components/lumi-icon-button';
+import '@ghchinoy/luminous-lit/components/lumi-segmented-control';
+import type { LumiSegmentOption } from '@ghchinoy/luminous-lit/components/lumi-segmented-control';
 import '@ghchinoy/luminous-lit/components/lumi-text';
 
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from 'cytoscape';
@@ -18,6 +20,11 @@ import { IssueSelectEvent, STATUS_COLORS, formatDate, statusColor, statusLabel }
 cytoscape.use(elk);
 
 type Direction = 'RIGHT' | 'DOWN';
+
+const DIRECTION_OPTIONS: LumiSegmentOption[] = [
+  { value: 'RIGHT', label: 'Left-right', icon: 'arrowForward' },
+  { value: 'DOWN', label: 'Top-down', icon: 'arrowDownward' },
+];
 
 const GRAPH_STYLE: StylesheetJson = [
   {
@@ -380,14 +387,14 @@ export class BeadsGraph extends LitElement {
     }
   }
 
-  private toggleSpeed() {
-    if (this.playbackSpeed === 800) this.playbackSpeed = 400;
-    else if (this.playbackSpeed === 400) this.playbackSpeed = 200;
-    else this.playbackSpeed = 800;
-
-    if (this.isPlaying) {
-      this.pause();
-      this.play();
+  private onSpeedChange(e: CustomEvent<{ value: string }>) {
+    const next = Number(e.detail.value);
+    if (!Number.isNaN(next) && next > 0) {
+      this.playbackSpeed = next;
+      if (this.isPlaying) {
+        this.pause();
+        this.play();
+      }
     }
   }
 
@@ -488,14 +495,26 @@ export class BeadsGraph extends LitElement {
     return bb.x1 >= 0 && bb.y1 >= 0 && bb.x2 <= this.cy!.width() && bb.y2 <= this.cy!.height();
   }
 
-  private toggleDirection() {
-    this.direction = this.direction === 'RIGHT' ? 'DOWN' : 'RIGHT';
-    this.runLayout();
+  private onDirectionChange(e: CustomEvent<{ value: string }>) {
+    const dir = e.detail.value as Direction;
+    if ((dir === 'RIGHT' || dir === 'DOWN') && dir !== this.direction) {
+      this.direction = dir;
+      this.runLayout();
+    }
+  }
+
+  private speedOptions(disabled: boolean): LumiSegmentOption[] {
+    return [
+      { value: '800', label: '1x', disabled },
+      { value: '400', label: '2x', disabled },
+      { value: '200', label: '4x', disabled },
+    ];
   }
 
   override render() {
     const totalCommits = this.timeline?.commits.length ?? 0;
     const isFlattened = Boolean(this.timeline?.flattened);
+    const replayDisabled = !this.timeline || isFlattened;
     const sliderMax = Math.max(0, totalCommits - 1);
     const sliderVal = this.commitIndex === -1 ? sliderMax : this.commitIndex;
 
@@ -507,14 +526,13 @@ export class BeadsGraph extends LitElement {
         <lumi-button size="s" variant="on-surface" icon="networkNode" @click=${() => this.runLayout()}>
           Re-layout
         </lumi-button>
-        <lumi-button
+        <lumi-segmented-control
           size="s"
-          variant="on-surface"
-          icon=${this.direction === 'RIGHT' ? 'arrowDownward' : 'arrowForward'}
-          @click=${this.toggleDirection}
-        >
-          ${this.direction === 'RIGHT' ? 'Top-down' : 'Left-right'}
-        </lumi-button>
+          label="Graph layout direction"
+          .options=${DIRECTION_OPTIONS}
+          .value=${this.direction}
+          @lumi-change=${this.onDirectionChange}
+        ></lumi-segmented-control>
         <div class="legend">
           ${Object.entries(STATUS_COLORS).map(
             ([s, c]) => html`<span><span class="swatch" style="background:${c}"></span>${statusLabel(s)}</span>`,
@@ -532,7 +550,7 @@ export class BeadsGraph extends LitElement {
               size="s"
               variant=${this.isPlaying ? 'accent' : 'tonal'}
               icon=${this.isPlaying ? 'pause' : 'play'}
-              ?disabled=${!this.timeline || isFlattened}
+              ?disabled=${replayDisabled}
               @click=${this.togglePlay}
             >
               ${this.isPlaying ? 'Pause' : 'Play'}
@@ -542,7 +560,7 @@ export class BeadsGraph extends LitElement {
               variant="on-surface"
               icon="chevronLeft"
               aria-label="Previous commit"
-              ?disabled=${!this.timeline || isFlattened || this.commitIndex <= 0}
+              ?disabled=${replayDisabled || this.commitIndex <= 0}
               @click=${this.stepBackward}
             ></lumi-icon-button>
             <lumi-icon-button
@@ -550,17 +568,16 @@ export class BeadsGraph extends LitElement {
               variant="on-surface"
               icon="chevronRight"
               aria-label="Next commit"
-              ?disabled=${!this.timeline || isFlattened || (this.commitIndex >= totalCommits - 1 && this.commitIndex !== -1)}
+              ?disabled=${replayDisabled || (this.commitIndex >= totalCommits - 1 && this.commitIndex !== -1)}
               @click=${this.stepForward}
             ></lumi-icon-button>
-            <lumi-button
+            <lumi-segmented-control
               size="s"
-              variant="on-surface"
-              ?disabled=${!this.timeline || isFlattened}
-              @click=${this.toggleSpeed}
-            >
-              ${this.playbackSpeed === 200 ? '4x' : this.playbackSpeed === 400 ? '2x' : '1x'}
-            </lumi-button>
+              label="Playback speed"
+              .options=${this.speedOptions(replayDisabled)}
+              .value=${String(this.playbackSpeed)}
+              @lumi-change=${this.onSpeedChange}
+            ></lumi-segmented-control>
             <lumi-button
               size="s"
               variant=${this.commitIndex === -1 ? 'accent' : 'on-surface'}

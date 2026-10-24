@@ -63,14 +63,28 @@ Many repositories commit `.beads/issues.jsonl` to Git without configuring GCS Do
    - `parseIssuesJSONL` parses each JSONL row in memory, synthesizes `parent` fields from `parent-child` dependencies, computes reverse `dependents[]` for the issue inspector, calculates epic completion rollups, and feeds `buildIssueGraph` (`graph.go`).
    - Parsed snapshots are cached in a bounded in-memory LRU (`maxCachedGHRepos = 64`) for `PULL_INTERVAL` (default `30s`). `POST /api/projects/gh:<owner>:<repo>/sync` forces an immediate re-fetch from GitHub.
 
-3. **Private Repository Security Model (`resolveAuth`):**
+3. **Private Repository Security Model (`resolveAuth` & Client Token Management):**
    - **Watched-Repo Scoping (Confused Deputy Protection):** The server-wide `GITHUB_TOKEN` environment variable is **only** attached when the requested repository is in the configured `GITHUB_REPOS` allowlist. Unwatched ad-hoc repositories never use the server's token.
-   - **Per-Session User Token (`X-GitHub-Token`):** Users can optionally supply a personal access token in the **Open GitHub Repository** dialog (stored only in browser `sessionStorage` and sent via the `X-GitHub-Token` header).
+   - **Per-Repo / Per-Owner User Tokens (`X-GitHub-Token`):** Users can supply a fine-grained Personal Access Token (`Contents: Read-only`) in the **Open / Edit GitHub Repository** dialog.
+     - Tokens are stored in a per-repo / per-owner map (`owner/repo` → `owner` → `*` fallback) in browser `sessionStorage` by default (cleared when the browser tab closes), or in `localStorage` when the user enables **Remember token on this browser**.
+     - The matching token is forwarded only on requests for `gh:<owner>:<repo>` via the `X-GitHub-Token` request header and is never placed in URL query strings.
    - **Cache Key Isolation:** Snapshots fetched with a user token are keyed by `u:<sha256-prefix>:gh:<owner>:<repo>` and served with `Cache-Control: private, no-store`, ensuring one user's private repository cache can never be read by another caller.
+   - **Recent GitHub Repos & Token Recovery UX (`beads-explorer.ts`):**
+     - Ad-hoc GitHub repositories opened by a user are saved in `localStorage` under **Recent GitHub Repos** (with a `GitHub · Token` badge when a matching token is present).
+     - When a GitHub repo is selected, the topbar shows a `Token active` / `Set token…` button to add, rotate, or clear its token in place.
+     - If a recent private repo is opened in a new session after its `sessionStorage` token expired (resulting in `401`/`404`), the main view presents an inline recovery state with **Set Personal Access Token…** and **Remove from Recent** actions.
 
 ---
 
-## 3. Comparison of Sources
+## 3. UI Design System (`ui/`)
+
+`Beads Explorer` is built with **Lit 3** and the **Luminous design system (`@ghchinoy/luminous-lit` v0.17.3)**:
+- **Hermetic Bundle:** Vendored as `ui/vendor/ghchinoy-luminous-lit-0.17.3.tgz` with self-hosted `Google Sans Flex` / `Google Sans Code` variable fonts (`@ghchinoy/luminous-lit/fonts.css`), Luminous light/dark/system theme tokens (`@ghchinoy/luminous-lit/theme.css`), and 147 inline SVG icons (`renderIcon`) with zero external CDN requests.
+- **Responsive Shell:** Uses `LumiViewportController` to switch `<lumi-side-panel>` between desktop `split` mode and mobile `takeover` mode (`≤959.98px`).
+
+---
+
+## 4. Comparison of Sources
 
 | Capability | GCS Federated (`<project-id>`) | GitHub JSONL (`gh:<owner>:<repo>`) |
 | :--- | :--- | :--- |
