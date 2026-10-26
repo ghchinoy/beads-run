@@ -16,13 +16,13 @@ func TestParseGCSURI(t *testing.T) {
 		want    gcsLocation
 		wantErr bool
 	}{
-		{name: "bucket only", uri: "gs://my-bucket", want: gcsLocation{Bucket: "my-bucket"}},
-		{name: "bucket trailing slash", uri: "gs://my-bucket/", want: gcsLocation{Bucket: "my-bucket"}},
+		{name: "bucket_only", uri: "gs://my-bucket", want: gcsLocation{Bucket: "my-bucket"}},
+		{name: "bucket_trailing_slash", uri: "gs://my-bucket/", want: gcsLocation{Bucket: "my-bucket"}},
 		{name: "prefix", uri: "gs://my-bucket/base", want: gcsLocation{Bucket: "my-bucket", Prefix: "base/"}},
-		{name: "nested prefix trailing slash", uri: "gs://b/a/c/", want: gcsLocation{Bucket: "b", Prefix: "a/c/"}},
-		{name: "wrong scheme", uri: "s3://b/a", wantErr: true},
+		{name: "nested_prefix_trailing_slash", uri: "gs://b/a/c/", want: gcsLocation{Bucket: "b", Prefix: "a/c/"}},
+		{name: "wrong_scheme", uri: "s3://b/a", wantErr: true},
 		{name: "empty", uri: "", wantErr: true},
-		{name: "no bucket", uri: "gs:///a", wantErr: true},
+		{name: "no_bucket", uri: "gs:///a", wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,18 +52,6 @@ func TestGCSLocationProjectURI(t *testing.T) {
 	}
 }
 
-// fakeLister is a projectLister returning canned results and counting calls.
-type fakeLister struct {
-	projects []string
-	err      error
-	calls    int
-}
-
-func (f *fakeLister) ListProjects(context.Context) ([]string, error) {
-	f.calls++
-	return f.projects, f.err
-}
-
 func TestProjectCatalog_CachesWithinTTL(t *testing.T) {
 	lister := &fakeLister{projects: []string{"alpha", "beta"}}
 	now := time.Unix(0, 0)
@@ -73,22 +61,22 @@ func TestProjectCatalog_CachesWithinTTL(t *testing.T) {
 	for range 3 {
 		got, err := c.Projects(t.Context())
 		if err != nil {
-			t.Fatalf("Projects() error = %v", err)
+			t.Fatalf("c.Projects(ctx) error = %v", err)
 		}
 		if diff := cmp.Diff([]string{"alpha", "beta"}, got); diff != "" {
-			t.Errorf("Projects() mismatch (-want +got):\n%s", diff)
+			t.Errorf("c.Projects(ctx) mismatch (-want +got):\n%s", diff)
 		}
 	}
 	if lister.calls != 1 {
-		t.Errorf("ListProjects called %d times within TTL, want 1", lister.calls)
+		t.Errorf("lister.calls within TTL = %d, want 1", lister.calls)
 	}
 
 	now = now.Add(2 * time.Minute)
 	if _, err := c.Projects(t.Context()); err != nil {
-		t.Fatalf("Projects() error = %v", err)
+		t.Fatalf("c.Projects(ctx) error = %v", err)
 	}
 	if lister.calls != 2 {
-		t.Errorf("ListProjects called %d times after TTL, want 2", lister.calls)
+		t.Errorf("lister.calls after TTL = %d, want 2", lister.calls)
 	}
 }
 
@@ -99,19 +87,19 @@ func TestProjectCatalog_Contains(t *testing.T) {
 	c.now = func() time.Time { return now }
 
 	if ok, err := c.Contains(t.Context(), "alpha"); err != nil || !ok {
-		t.Errorf("Contains(%q) = %t, %v, want true, nil", "alpha", ok, err)
+		t.Errorf("c.Contains(ctx, %q) = %t, %v, want true, nil", "alpha", ok, err)
 	}
 
 	// A miss right after a fetch must not re-list (bounded by minRefresh).
 	lister.projects = []string{"alpha", "gamma"}
 	if ok, err := c.Contains(t.Context(), "gamma"); err != nil || ok {
-		t.Errorf("Contains(%q) immediately after fetch = %t, %v, want false, nil", "gamma", ok, err)
+		t.Errorf("c.Contains(ctx, %q) immediately after fetch = %t, %v, want false, nil", "gamma", ok, err)
 	}
 
 	// After minRefresh a miss refreshes, so newly onboarded projects appear.
 	now = now.Add(minRefresh)
 	if ok, err := c.Contains(t.Context(), "gamma"); err != nil || !ok {
-		t.Errorf("Contains(%q) after minRefresh = %t, %v, want true, nil", "gamma", ok, err)
+		t.Errorf("c.Contains(ctx, %q) after minRefresh = %t, %v, want true, nil", "gamma", ok, err)
 	}
 }
 
@@ -119,6 +107,18 @@ func TestProjectCatalog_PropagatesError(t *testing.T) {
 	wantErr := errors.New("boom")
 	c := newProjectCatalog(&fakeLister{err: wantErr}, time.Minute)
 	if _, err := c.Projects(t.Context()); !errors.Is(err, wantErr) {
-		t.Errorf("Projects() error = %v, want %v", err, wantErr)
+		t.Errorf("c.Projects(ctx) error = %v, want %v", err, wantErr)
 	}
+}
+
+// fakeLister is a projectLister returning canned results and counting calls.
+type fakeLister struct {
+	projects []string
+	err      error
+	calls    int
+}
+
+func (f *fakeLister) ListProjects(context.Context) ([]string, error) {
+	f.calls++
+	return f.projects, f.err
 }

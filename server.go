@@ -39,7 +39,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.handleListIssues(false))
 	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", s.handleListIssues(true))
-	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", s.handleGetIssue)
+	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", s.handleShowIssue)
 	mux.HandleFunc("GET /api/projects/{project_id}/epics", s.handleEpics)
 	mux.HandleFunc("GET /api/projects/{project_id}/status", s.handleStatus)
 	mux.HandleFunc("GET /api/projects/{project_id}/graph", s.handleGraph)
@@ -127,7 +127,7 @@ func (s *server) bdHandler(args ...string) http.HandlerFunc {
 	}
 }
 
-func (s *server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleShowIssue(w http.ResponseWriter, r *http.Request) {
 	issueID := r.PathValue("issue_id")
 	if !idPattern.MatchString(issueID) {
 		writeError(r.Context(), w, http.StatusBadRequest, "invalid issue_id")
@@ -252,47 +252,60 @@ func (s *server) handleGraphAsOf(w http.ResponseWriter, r *http.Request, project
 		issueMap[si.ID] = &issues[i]
 	}
 
+	s.populateAsOfDependencies(r.Context(), projectID, asOf, issueMap)
+	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
+}
+
+func (s *server) populateAsOfDependencies(ctx context.Context, projectID, asOf string, issueMap map[string]*issue) {
 	depsSQL := fmt.Sprintf("SELECT * FROM dependencies AS OF '%s';", asOf)
-	depsOut, depsErr := s.run(r.Context(), projectID, "sql", "--json", "-q", depsSQL)
-	if depsErr == nil {
-		type rawDep struct {
-			IssueID          string  `json:"issue_id"`
-			DependsOnIssueID *string `json:"depends_on_issue_id"`
-			DependsOnID      *string `json:"depends_on_id"`
-			Type             string  `json:"type"`
+	depsOut, err := s.run(ctx, projectID, "sql", "--json", "-q", depsSQL)
+	if err != nil {
+		if !isTableNotFound(err, "dependencies") {
+			slog.WarnContext(ctx, "querying as_of dependencies", "project", projectID, "as_of", asOf, "error", err)
 		}
-		var depsEnv struct {
-			Data []rawDep `json:"data"`
+		return
+	}
+	type rawDep struct {
+		IssueID          string  `json:"issue_id"`
+		DependsOnIssueID *string `json:"depends_on_issue_id"`
+		DependsOnID      *string `json:"depends_on_id"`
+		Type             string  `json:"type"`
+	}
+	var depsEnv struct {
+		Data []rawDep `json:"data"`
+	}
+	if err := json.Unmarshal(depsOut, &depsEnv); err != nil {
+		slog.WarnContext(ctx, "decoding as_of dependencies", "project", projectID, "as_of", asOf, "error", err)
+		return
+	}
+	for _, dep := range depsEnv.Data {
+		targetID := derefNonEmpty(dep.DependsOnIssueID, dep.DependsOnID)
+		if targetID == "" {
+			continue
 		}
-		if err := json.Unmarshal(depsOut, &depsEnv); err == nil {
-			for _, dep := range depsEnv.Data {
-				targetID := ""
-				if dep.DependsOnIssueID != nil && *dep.DependsOnIssueID != "" {
-					targetID = *dep.DependsOnIssueID
-				} else if dep.DependsOnID != nil && *dep.DependsOnID != "" {
-					targetID = *dep.DependsOnID
-				}
-				if targetID == "" {
-					continue
-				}
-				is, ok := issueMap[dep.IssueID]
-				if !ok {
-					continue
-				}
-				if dep.Type == depParentChild {
-					is.Parent = targetID
-				} else {
-					is.Dependencies = append(is.Dependencies, issueDependency{
-						IssueID:     dep.IssueID,
-						DependsOnID: targetID,
-						Type:        dep.Type,
-					})
-				}
-			}
+		iss, ok := issueMap[dep.IssueID]
+		if !ok {
+			continue
+		}
+		if dep.Type == depParentChild {
+			iss.Parent = targetID
+			continue
+		}
+		iss.Dependencies = append(iss.Dependencies, issueDependency{
+			IssueID:     dep.IssueID,
+			DependsOnID: targetID,
+			Type:        dep.Type,
+		})
+	}
+}
+
+func derefNonEmpty(ptrs ...*string) string {
+	for _, p := range ptrs {
+		if p != nil && *p != "" {
+			return *p
 		}
 	}
-
-	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
+	return ""
 }
 
 type commitEntry struct {

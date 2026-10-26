@@ -339,28 +339,9 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 	details := make(map[string]jsonlIssueDetails, len(all))
 	var epics []epicStatusRow
 	for _, iss := range all {
-		var relDeps []relatedIssue
+		relDeps := make([]relatedIssue, 0, len(iss.Dependencies))
 		for _, dep := range iss.Dependencies {
-			if target, ok := byID[dep.DependsOnID]; ok {
-				relDeps = append(relDeps, relatedIssue{
-					ID:             target.ID,
-					Title:          target.Title,
-					Description:    target.Description,
-					Status:         target.Status,
-					Priority:       target.Priority,
-					IssueType:      target.IssueType,
-					DependencyType: dep.Type,
-				})
-			} else {
-				relDeps = append(relDeps, relatedIssue{
-					ID:             dep.DependsOnID,
-					Title:          dep.DependsOnID,
-					Status:         "unknown",
-					Priority:       2,
-					IssueType:      "task",
-					DependencyType: dep.Type,
-				})
-			}
+			relDeps = append(relDeps, resolveRelatedDependency(dep, byID))
 		}
 		depsForID := dependentsMap[iss.ID]
 		issCopy := iss
@@ -384,6 +365,7 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 		}
 	}
 	if epics == nil {
+		// Non-nil so JSON serialization produces [] rather than null.
 		epics = []epicStatusRow{}
 	}
 
@@ -394,6 +376,28 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 		details: details,
 		epics:   epics,
 	}, nil
+}
+
+func resolveRelatedDependency(dep issueDependency, byID map[string]jsonlIssue) relatedIssue {
+	if target, ok := byID[dep.DependsOnID]; ok {
+		return relatedIssue{
+			ID:             target.ID,
+			Title:          target.Title,
+			Description:    target.Description,
+			Status:         target.Status,
+			Priority:       target.Priority,
+			IssueType:      target.IssueType,
+			DependencyType: dep.Type,
+		}
+	}
+	return relatedIssue{
+		ID:             dep.DependsOnID,
+		Title:          dep.DependsOnID,
+		Status:         "unknown",
+		Priority:       2,
+		IssueType:      "task",
+		DependencyType: dep.Type,
+	}
 }
 
 func hasParentDep(deps []issueDependency, parentID string) bool {
@@ -509,7 +513,7 @@ func newGitHubSource(watched []ghRepo, token string, ttl time.Duration) *githubS
 // configured watched GitHub repositories.
 func (g *githubSource) WatchedIDs() []string {
 	if g == nil || len(g.watched) == 0 {
-		return []string{}
+		return nil
 	}
 	ids := make([]string, len(g.watched))
 	for i, r := range g.watched {
@@ -619,36 +623,46 @@ func (g *githubSource) fetchSnapshot(ctx context.Context, repo ghRepo, token str
 
 	candidates := []string{".beads/issues.jsonl", "issues.jsonl"}
 	for _, relPath := range candidates {
-		req, err := g.buildFetchRequest(ctx, repo, ref, relPath, token)
-		if err != nil {
-			return nil, fmt.Errorf("building github request: %w", err)
-		}
-
-		resp, err := g.client.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("fetching %s/%s: %w", repo.Owner, repo.Repo, err)
-		}
-		if resp.StatusCode == http.StatusNotFound {
-			_ = resp.Body.Close()
+		snap, err := g.fetchCandidate(ctx, repo, ref, relPath, token)
+		if errors.Is(err, errGitHubNotFound) {
 			continue
 		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			_ = resp.Body.Close()
-			return nil, errGitHubUnauthorized
-		}
-		if resp.StatusCode != http.StatusOK {
-			_ = resp.Body.Close()
-			return nil, fmt.Errorf("github returned HTTP %d for %s/%s", resp.StatusCode, repo.Owner, repo.Repo)
-		}
-		limited := io.LimitReader(resp.Body, maxJSONLBytes)
-		snap, parseErr := parseIssuesJSONL(limited)
-		_ = resp.Body.Close()
-		if parseErr != nil {
-			return nil, fmt.Errorf("parsing %s in %s/%s: %w", relPath, repo.Owner, repo.Repo, parseErr)
+		if err != nil {
+			return nil, err
 		}
 		return snap, nil
 	}
 	return nil, errGitHubNotFound
+}
+
+func (g *githubSource) fetchCandidate(ctx context.Context, repo ghRepo, ref, relPath, token string) (*jsonlSnapshot, error) {
+	req, err := g.buildFetchRequest(ctx, repo, ref, relPath, token)
+	if err != nil {
+		return nil, fmt.Errorf("building github request: %w", err)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetching %s/%s: %w", repo.Owner, repo.Repo, err)
+	}
+	defer func() {
+		// Response body close errors on read-only HTTP GETs are non-actionable.
+		_ = resp.Body.Close()
+	}()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		snap, err := parseIssuesJSONL(io.LimitReader(resp.Body, maxJSONLBytes))
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s in %s/%s: %w", relPath, repo.Owner, repo.Repo, err)
+		}
+		return snap, nil
+	case http.StatusNotFound:
+		return nil, errGitHubNotFound
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, errGitHubUnauthorized
+	default:
+		return nil, fmt.Errorf("github returned HTTP %d for %s/%s", resp.StatusCode, repo.Owner, repo.Repo)
+	}
 }
 
 func (g *githubSource) buildFetchRequest(ctx context.Context, repo ghRepo, ref, relPath, token string) (*http.Request, error) {

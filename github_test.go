@@ -20,31 +20,31 @@ func TestParseGitHubRepoSpec(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:   "owner/repo",
+			name:   "owner_repo",
 			input:  "ghchinoy/beads-run",
 			want:   ghRepo{Owner: "ghchinoy", Repo: "beads-run", Ref: "HEAD"},
 			wantID: "gh:ghchinoy:beads-run",
 		},
 		{
-			name:   "owner/repo@ref",
+			name:   "owner_repo_with_ref",
 			input:  "ghchinoy/beads-run@main",
 			want:   ghRepo{Owner: "ghchinoy", Repo: "beads-run", Ref: "main"},
 			wantID: "gh:ghchinoy:beads-run:main",
 		},
 		{
-			name:   "full github URL",
+			name:   "full_github_url",
 			input:  "https://github.com/gastownhall/beads.git",
 			want:   ghRepo{Owner: "gastownhall", Repo: "beads", Ref: "HEAD"},
 			wantID: "gh:gastownhall:beads",
 		},
 		{
-			name:   "github blob URL with branch",
+			name:   "github_blob_url_with_branch",
 			input:  "https://github.com/ghchinoy/beads-run/blob/dev/.beads/issues.jsonl",
 			want:   ghRepo{Owner: "ghchinoy", Repo: "beads-run", Ref: "dev"},
 			wantID: "gh:ghchinoy:beads-run:dev",
 		},
 		{
-			name:   "canonical gh project ID",
+			name:   "canonical_gh_project_id",
 			input:  "gh:ghchinoy:beads-run",
 			want:   ghRepo{Owner: "ghchinoy", Repo: "beads-run", Ref: "HEAD"},
 			wantID: "gh:ghchinoy:beads-run",
@@ -55,22 +55,22 @@ func TestParseGitHubRepoSpec(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "single segment",
+			name:    "single_segment",
 			input:   "just-owner",
 			wantErr: true,
 		},
 		{
-			name:    "path traversal repo",
+			name:    "path_traversal_repo",
 			input:   "owner/..",
 			wantErr: true,
 		},
 		{
-			name:    "arbitrary non-github URL",
+			name:    "arbitrary_non_github_url",
 			input:   "http://169.254.169.254/latest/meta-data",
 			wantErr: true,
 		},
 		{
-			name:    "malformed gh id",
+			name:    "malformed_gh_id",
 			input:   "gh:onlyone",
 			wantErr: true,
 		},
@@ -91,31 +91,26 @@ func TestParseGitHubRepoSpec(t *testing.T) {
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("parseGitHubRepoSpec(%q) mismatch (-want +got):\n%s", tc.input, diff)
 			}
-			if got.ProjectID() != tc.wantID {
-				t.Errorf("ProjectID() = %q, want %q", got.ProjectID(), tc.wantID)
+			if gotID := got.ProjectID(); gotID != tc.wantID {
+				t.Errorf("%+v.ProjectID() = %q, want %q", got, gotID, tc.wantID)
 			}
 		})
 	}
 }
 
 func TestParseWatchedGitHubRepos(t *testing.T) {
-	got, err := parseWatchedGitHubRepos("ghchinoy/beads-run, https://github.com/gastownhall/beads , gh:ghchinoy:beads-run")
+	const input = "ghchinoy/beads-run, https://github.com/gastownhall/beads , gh:ghchinoy:beads-run"
+	got, err := parseWatchedGitHubRepos(input)
 	if err != nil {
-		t.Fatalf("parseWatchedGitHubRepos unexpected error: %v", err)
+		t.Fatalf("parseWatchedGitHubRepos(%q) unexpected error: %v", input, err)
 	}
 	want := []ghRepo{
 		{Owner: "ghchinoy", Repo: "beads-run", Ref: "HEAD"},
 		{Owner: "gastownhall", Repo: "beads", Ref: "HEAD"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("parseWatchedGitHubRepos mismatch (-want +got):\n%s", diff)
+		t.Errorf("parseWatchedGitHubRepos(%q) mismatch (-want +got):\n%s", input, diff)
 	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
 }
 
 func TestGitHubServerRoutes(t *testing.T) {
@@ -161,7 +156,7 @@ func TestGitHubServerRoutes(t *testing.T) {
 
 	watched, err := parseWatchedGitHubRepos("acme/demo")
 	if err != nil {
-		t.Fatalf("parseWatchedGitHubRepos: %v", err)
+		t.Fatalf("parseWatchedGitHubRepos(%q): %v", "acme/demo", err)
 	}
 	ghSrc := newGitHubSource(watched, "server-token", time.Hour)
 	ghSrc.rawBaseURL = "https://raw.github.test"
@@ -188,84 +183,84 @@ func TestGitHubServerRoutes(t *testing.T) {
 		wantBody   string
 	}{
 		{
-			name:       "list projects includes watched github",
+			name:       "list_projects_includes_watched_github",
 			method:     "GET",
 			path:       "/api/projects",
 			wantStatus: http.StatusOK,
 			wantBody:   `"github_projects":["gh:acme:demo"]`,
 		},
 		{
-			name:       "github open issues excludes closed",
+			name:       "github_open_issues_excludes_closed",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/issues",
 			wantStatus: http.StatusOK,
 			wantBody:   `"gh-1"`,
 		},
 		{
-			name:       "github all issues includes closed",
+			name:       "github_all_issues_includes_closed",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/issues/all",
 			wantStatus: http.StatusOK,
 			wantBody:   `"gh-2"`,
 		},
 		{
-			name:       "github show issue includes synthesized parent and dependents",
+			name:       "github_show_issue_includes_synthesized_parent_and_dependents",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/issues/gh-2",
 			wantStatus: http.StatusOK,
 			wantBody:   `"dependents":[{"id":"gh-1"`,
 		},
 		{
-			name:       "github show missing issue",
+			name:       "github_show_missing_issue",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/issues/gh-404",
 			wantStatus: http.StatusNotFound,
 			wantBody:   `"issue not found"`,
 		},
 		{
-			name:       "github epics rollup",
+			name:       "github_epics_rollup",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/epics",
 			wantStatus: http.StatusOK,
 			wantBody:   `"total_children":2,"closed_children":1,"eligible_for_close":false`,
 		},
 		{
-			name:       "github status summary",
+			name:       "github_status_summary",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/status",
 			wantStatus: http.StatusOK,
 			wantBody:   `"total_issues":3`,
 		},
 		{
-			name:       "github graph",
+			name:       "github_graph",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/graph?all=true",
 			wantStatus: http.StatusOK,
 			wantBody:   `"source":"gh-2","target":"gh-1","type":"blocks"`,
 		},
 		{
-			name:       "github timeline is flattened",
+			name:       "github_timeline_is_flattened",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/timeline",
 			wantStatus: http.StatusOK,
 			wantBody:   `"flattened":true,"total_commits":1`,
 		},
 		{
-			name:       "github ad-hoc one-off repo with fallback issues.jsonl",
+			name:       "github_ad_hoc_one_off_repo_with_fallback_issues_jsonl",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:fallback/issues",
 			wantStatus: http.StatusOK,
 			wantBody:   `"gh-epic"`,
 		},
 		{
-			name:       "unwatched private repo does not use server GITHUB_TOKEN (confused deputy protection)",
+			name:       "unwatched_private_repo_does_not_use_server_github_token",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:secret/issues",
 			wantStatus: http.StatusNotFound,
 			wantBody:   `.beads/issues.jsonl not found`,
 		},
 		{
-			name:       "unwatched private repo succeeds with valid user X-GitHub-Token",
+			name:       "unwatched_private_repo_succeeds_with_valid_user_token",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:secret/issues",
 			userToken:  "user-secret-token",
@@ -273,14 +268,14 @@ func TestGitHubServerRoutes(t *testing.T) {
 			wantBody:   `"gh-1"`,
 		},
 		{
-			name:       "unwatched private repo cache is isolated from unauthenticated caller",
+			name:       "unwatched_private_repo_cache_is_isolated_from_unauthenticated_caller",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:secret/issues",
 			wantStatus: http.StatusNotFound,
 			wantBody:   `.beads/issues.jsonl not found`,
 		},
 		{
-			name:       "unwatched private repo with bad user token returns 401",
+			name:       "unwatched_private_repo_with_bad_user_token_returns_401",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:secret/issues",
 			userToken:  "wrong-token",
@@ -288,21 +283,21 @@ func TestGitHubServerRoutes(t *testing.T) {
 			wantBody:   `"github authentication failed`,
 		},
 		{
-			name:       "github missing repo returns 404",
+			name:       "github_missing_repo_returns_404",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:missing/issues",
 			wantStatus: http.StatusNotFound,
 			wantBody:   `.beads/issues.jsonl not found`,
 		},
 		{
-			name:       "github invalid project id returns 400",
+			name:       "github_invalid_project_id_returns_400",
 			method:     "GET",
 			path:       "/api/projects/gh:bad/issues",
 			wantStatus: http.StatusBadRequest,
 			wantBody:   `"invalid project_id"`,
 		},
 		{
-			name:       "github sync forces refresh",
+			name:       "github_sync_forces_refresh",
 			method:     "POST",
 			path:       "/api/projects/gh:acme:demo/sync",
 			wantStatus: http.StatusOK,
@@ -319,11 +314,12 @@ func TestGitHubServerRoutes(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 
+			gotBody := rec.Body.String()
 			if rec.Code != tc.wantStatus {
-				t.Errorf("%s %s status = %d, want %d (body %q)", tc.method, tc.path, rec.Code, tc.wantStatus, rec.Body.String())
+				t.Errorf("%s %s status = %d, want %d (body %q)", tc.method, tc.path, rec.Code, tc.wantStatus, gotBody)
 			}
-			if !strings.Contains(rec.Body.String(), tc.wantBody) {
-				t.Errorf("%s %s body = %q, want substring %q", tc.method, tc.path, rec.Body.String(), tc.wantBody)
+			if !strings.Contains(gotBody, tc.wantBody) {
+				t.Errorf("%s %s body = %q, want substring %q", tc.method, tc.path, gotBody, tc.wantBody)
 			}
 		})
 	}
@@ -331,4 +327,10 @@ func TestGitHubServerRoutes(t *testing.T) {
 	if len(runner.calls) != 0 {
 		t.Errorf("github routes invoked bd runner %d times, want 0", len(runner.calls))
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }
