@@ -1,27 +1,74 @@
-digraph Architecture {
-    rankdir=LR;
-    node [shape=box, style=rounded, fontname="Helvetica"];
-    edge [fontname="Helvetica", fontsize=10];
+// Beads Run dual-source architecture: GCS Dolt federation + GitHub JSONL ingestion.
+digraph architecture {
+  label = "Beads Run · dual-source architecture";
+  ranksep = 0.65;
+  nodesep = 0.55;
+  newrank = true;
 
-    Browser [label="Browser\n(Beads Explorer UI:\nTree / Graph / Board / Timeline)"];
-    Dev [label="Developer machine\n(.beads/ replica)"];
+  browser [label="Beads Explorer UI\n(Luminous Lit)", class="terminal"];
 
-    subgraph cluster_cloud_run {
-        label = "Google Cloud Run (stateless, IAP-protected)";
-        fontname="Helvetica";
+  subgraph cluster_cloudrun {
+    label = "Cloud Run service (beads-run)";
+    margin = 20;
 
-        GoAPI [label="Go HTTP API\n(server.go)\nvalidation, per-project locks,\nCytoscape graph builder"];
-        BDCLI [label="bd CLI v1.3.1\n(embedded Dolt)"];
-        LocalFS [label="Ephemeral workspaces\n$WORKSPACE_DIR/{project_id}", shape=cylinder];
+    api [label="HTTP API router\n(server.go)", class="primary"];
 
-        GoAPI -> BDCLI [label=" exec (timeout)\n list / show / epic status\n dolt pull / sync"];
-        BDCLI -> LocalFS [label=" reads/writes"];
+    subgraph cluster_federated {
+      label = "GCS federated path";
+      margin = 18;
+      catalog   [label="Bucket lister\n(gcs.go)",        class="code"];
+      workspace [label="Workspace sync\n(workspace.go)", class="code"];
+      bd_cli    [label="bd + embeddeddolt\n(bd.go)",     class="code emphasis"];
+      local_db  [label="Local Dolt clone\n/tmp/beads-workspaces", class="store code"];
     }
 
-    GCS [label="Google Cloud Storage\n$BASE_GCS_URI/{project_id}\n(one Dolt remote per project)", shape=cylinder];
+    subgraph cluster_github {
+      label = "GitHub JSONL path (in-memory)";
+      labeljust = "r";
+      class = "accent";
+      margin = 18;
+      auth_gate [label="Auth & token scope\n(resolveAuth)", class="decision"];
+      gh_cache  [label="JSONL parser & LRU\n(github.go)",  class="code emphasis"];
+    }
 
-    Browser -> GoAPI [label=" GET /, /api/projects/{id}/*\n POST /api/projects/{id}/sync"];
-    GoAPI -> GCS [label=" list projects\n(Go SDK, cached)"];
-    BDCLI -> GCS [label=" bd init --remote (clone)\n pull (≤ every PULL_INTERVAL)\n sync"];
-    Dev -> GCS [label=" onboard: bd dolt push\n then: bd sync"];
+    graph_builder [label="Cytoscape graph & rollups\n(graph.go)", class="code"];
+  }
+
+  dev        [label="Developer / Agent\n(.beads/dolt)", class="terminal"];
+  gcs_bucket [label="GCS bucket\n$BASE_GCS_URI/<id>",   class="store"];
+  gh_api     [label="GitHub repo\n.beads/issues.jsonl", class="external"];
+
+  {rank=same; catalog; workspace; auth_gate;}
+  {rank=same; bd_cli; gh_cache;}
+  {rank=same; local_db; graph_builder;}
+  {rank=same; dev; gcs_bucket; gh_api;}
+
+  // Vertical & horizontal alignment hints
+  catalog -> workspace -> auth_gate [style=invis, weight=10];
+  bd_cli -> gh_cache [style=invis, weight=10];
+  local_db -> graph_builder [style=invis, weight=10];
+  local_db -> gcs_bucket [style=invis, weight=10];
+  graph_builder -> gh_api [style=invis, weight=10];
+  dev -> gcs_bucket -> gh_api [style=invis, weight=10];
+
+  // Browser to API router
+  browser -> api [label="REST + X-GitHub-Token", class="primary"];
+
+  // Router dispatch
+  api -> catalog   [label="/api/projects"];
+  api -> workspace [label="<project-id>"];
+  api -> auth_gate [label="gh:<owner>:<repo>", class="code"];
+
+  // Federated GCS flow
+  workspace -> bd_cli        [label="init / pull"];
+  bd_cli    -> local_db      [label="SQL & AS OF"];
+  local_db  -> graph_builder [label="Dolt rows", constraint=false];
+  catalog   -> gcs_bucket    [label="list prefixes"];
+  bd_cli    -> gcs_bucket    [label="pull / sync", class="async"];
+  dev       -> gcs_bucket    [label="bd sync", class="async", constraint=false];
+
+  // GitHub JSONL flow
+  auth_gate -> gh_cache      [label="SHA-256 cache key", class="positive"];
+  gh_cache  -> graph_builder [label="parsed issues"];
+  gh_cache  -> gh_api        [label="HTTPS fetch (10 MiB cap)", class="async"];
 }

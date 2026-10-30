@@ -1,4 +1,4 @@
-.PHONY: all build build-ui build-go run test vet lint fmt fmt-check check clean
+.PHONY: all build build-ui build-go run test vet lint fmt fmt-check check diagram clean
 
 all: build
 
@@ -31,6 +31,9 @@ fmt-check:
 
 # Quality gate for Go changes: formatting, vet, lint, tests.
 check: fmt-check vet lint test
+
+diagram:
+	gvpr -c -f ../graphviz-style/theme/luminous.gvpr -a light docs/architecture.dot | dot -Twebp -o docs/architecture-light.webp
 
 clean:
 	rm -rf bin ui/dist ui/node_modules

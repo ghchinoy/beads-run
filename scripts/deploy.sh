@@ -4,37 +4,65 @@
 # Usage:
 #   ./scripts/deploy.sh
 #
-# Optional Environment Variable Overrides:
+# Optional Environment Variable Overrides (or configure via .env):
 #   PROJECT_ID        Google Cloud Project ID (default: reads from .env or gcloud)
 #   REGION            Google Cloud Region (default: 'us-central1')
-#   BASE_GCS_URI      GCS Bucket for beads federation (default: reads from .env)
-#   USE_IAP           "true" or "false" to force IAP enablement (default: "true")
-#   IAP_GROUP         The Google Group email to grant IAP access to (default: aaie-preview@google.com)
+#   BASE_GCS_URI      GCS Bucket for beads federation (required; reads from .env or env)
+#   USE_IAP           "true" or "false" to enable Identity-Aware Proxy (default: "true")
+#   IAP_GROUP         Google Group email to grant IAP access to (required when USE_IAP=true)
 
-set -e
+set -euo pipefail
 
 # Always run from the project root
 cd "$(dirname "$0")/.."
 
 # Source .env file if it exists for deployment defaults
 if [ -f .env ]; then
-  export $(grep -v '^#' .env | xargs)
+    set -a
+    # shellcheck disable=SC1091
+    source .env
+    set +a
 fi
 
-PROJECT_ID=${PROJECT_ID:-$GOOGLE_CLOUD_PROJECT}
+PROJECT_ID="${PROJECT_ID:-${GOOGLE_CLOUD_PROJECT:-}}"
 if [ -z "$PROJECT_ID" ]; then
-    echo "PROJECT_ID or GOOGLE_CLOUD_PROJECT env var is not set. Falling back to gcloud config..."
-    PROJECT_ID=$(gcloud config get-value project)
+    PROJECT_ID="$(gcloud config get-value project 2>/dev/null || true)"
 fi
 
-REGION=${REGION:-"us-central1"}
+export USE_IAP="${USE_IAP:-true}"
+REGION="${REGION:-us-central1}"
+
+missing_vars=()
+if [ -z "${PROJECT_ID:-}" ]; then
+    missing_vars+=("PROJECT_ID (or set via 'gcloud config set project <id>')")
+fi
+if [ -z "${BASE_GCS_URI:-}" ]; then
+    missing_vars+=("BASE_GCS_URI (e.g. gs://my-beads-bucket)")
+fi
+if [ "${USE_IAP}" = "true" ] && [ -z "${IAP_GROUP:-}" ]; then
+    missing_vars+=("IAP_GROUP (e.g. my-team@example.com, or set USE_IAP=false)")
+fi
+
+if [ "${#missing_vars[@]}" -gt 0 ]; then
+    echo "Error: Missing required deployment configuration:" >&2
+    for v in "${missing_vars[@]}"; do
+        echo "  - ${v}" >&2
+    done
+    if [ ! -f .env ]; then
+        echo "" >&2
+        echo "Hint: No .env file was found in $(pwd)." >&2
+        echo "      Copy .env.example to .env and fill in your values:" >&2
+        echo "        cp .env.example .env" >&2
+    else
+        echo "" >&2
+        echo "Hint: Add the missing variable(s) to .env or export them before running ./scripts/deploy.sh." >&2
+    fi
+    exit 1
+fi
+
 SERVICE_NAME="beads-run-api"
 APP_IMAGE="gcr.io/${PROJECT_ID}/beads-run:latest"
 SERVICE_ACCOUNT="${SERVICE_NAME}-sa@${PROJECT_ID}.iam.gserviceaccount.com"
-
-BASE_GCS_URI=${BASE_GCS_URI:-"gs://genai-blackbelt-fishfooding-ghchinoy-beads"}
-export USE_IAP=${USE_IAP:-"true"}
-export IAP_GROUP=${IAP_GROUP:-"aaie-preview@google.com"}
 
 echo "====================================================="
 echo " Deploying ${SERVICE_NAME} to Cloud Run in ${REGION}"

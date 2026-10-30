@@ -11,16 +11,9 @@
 
 Nothing is preregistered in `beads-run` for federated projects. The GCS bucket (`BASE_GCS_URI`, e.g., `gs://my-bucket/beads`) acts as a shared server for Dolt remotes, and `beads-run` discovers projects dynamically by listing bucket prefixes.
 
-```
- Developer / Agent                     GCS Bucket                         Cloud Run (beads-run)
-┌──────────────────┐  bd sync / push ┌───────────────────────────┐  1. List prefixes (gcs.go)
-│   .beads/dolt/   │ ──────────────► │ $BASE_GCS_URI/<project-id> │ ──────────────────────────┐
-│ (local replica)  │ ◄────────────── │     (Dolt chunk store)    │                           ▼
-└──────────────────┘                 └───────────────────────────┘  2. Lazy clone + pull (workspace.go)
-                                                                   ┌───────────────────────────┐
-                                                                   │ /tmp/beads-workspaces/<id> │
-                                                                   └───────────────────────────┘
-```
+![Beads Run Architecture](architecture-light.webp)
+
+*Source: [architecture.dot](architecture.dot) (rendered with `../graphviz-style/theme/luminous.gvpr -a light`).*
 
 ### Step-by-Step Lifecycle
 

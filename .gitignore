@@ -1,5 +1,14 @@
 bin/
 
+# Local environment overrides
+.env
+.env.*
+!.env.example
+
+# Rendered Graphviz previews (commit *-light.webp only)
+*.png
+*.svg
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db

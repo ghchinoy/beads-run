@@ -47,7 +47,7 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
 
 ## Architecture
 
-![Architecture](docs/architecture.webp)
+![Architecture](docs/architecture-light.webp)
 
 Source: [docs/architecture.dot](docs/architecture.dot). Full design notes:
 [docs/architecture.md](docs/architecture.md).
@@ -124,9 +124,12 @@ with no external CDN dependencies.
 
 ## Deployment to Cloud Run
 
+Copy `.env.example` to `.env` (gitignored) and configure your project, bucket,
+and IAP group, or export the variables directly:
+
 ```bash
-export PROJECT_ID="my-gcp-project"
-export BASE_GCS_URI="gs://my-bucket/beads-remotes"
+cp .env.example .env
+# Edit .env with your PROJECT_ID, BASE_GCS_URI, and IAP_GROUP
 ./scripts/deploy.sh
 ```
 
@@ -147,3 +150,7 @@ so pass an **identity token**:
 export SERVICE_URL=$(gcloud run services describe beads-run-api --region us-central1 --format='value(status.url)')
 curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" "${SERVICE_URL}/api/projects" | jq .
 ```
+
+## License
+
+[Apache-2.0](LICENSE).
