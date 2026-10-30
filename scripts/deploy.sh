@@ -5,11 +5,14 @@
 #   ./scripts/deploy.sh
 #
 # Optional Environment Variable Overrides (or configure via .env):
-#   PROJECT_ID        Google Cloud Project ID (default: reads from .env or gcloud)
-#   REGION            Google Cloud Region (default: 'us-central1')
-#   BASE_GCS_URI      GCS Bucket for beads federation (required; reads from .env or env)
-#   USE_IAP           "true" or "false" to enable Identity-Aware Proxy (default: "true")
-#   IAP_GROUP         Google Group email to grant IAP access to (required when USE_IAP=true)
+#   PROJECT_ID           Google Cloud Project ID (default: reads from .env or gcloud)
+#   REGION               Google Cloud Region (default: 'us-central1')
+#   BASE_GCS_URI         GCS Bucket for beads federation (required; reads from .env or env)
+#   USE_IAP              "true" or "false" to enable Identity-Aware Proxy (default: "true")
+#   IAP_GROUP            Google Group email to grant IAP access to (required when USE_IAP=true)
+#   MAX_INSTANCES        Maximum Cloud Run instances (default: 10)
+#   GITHUB_REPOS         Optional comma-separated watched GitHub repos (e.g. owner/repo)
+#   GITHUB_TOKEN_SECRET  Optional Secret Manager secret name mounted as GITHUB_TOKEN
 
 set -euo pipefail
 
@@ -114,6 +117,23 @@ else
     IAP_FLAGS="--allow-unauthenticated"
 fi
 
+# Use custom delimiter '^@^' so commas inside GITHUB_REPOS are preserved.
+ENV_VARS="^@^BASE_GCS_URI=${BASE_GCS_URI}"
+if [ -n "${GITHUB_REPOS:-}" ]; then
+    ENV_VARS="${ENV_VARS}@GITHUB_REPOS=${GITHUB_REPOS}"
+fi
+
+SECRET_FLAGS=()
+if [ -n "${GITHUB_TOKEN_SECRET:-}" ]; then
+    echo "Granting Secret Manager access for ${GITHUB_TOKEN_SECRET}..."
+    gcloud secrets add-iam-policy-binding "${GITHUB_TOKEN_SECRET}" \
+        --project="${PROJECT_ID}" \
+        --member="serviceAccount:${SERVICE_ACCOUNT}" \
+        --role="roles/secretmanager.secretAccessor" \
+        --quiet >/dev/null
+    SECRET_FLAGS=(--set-secrets="GITHUB_TOKEN=${GITHUB_TOKEN_SECRET}:latest")
+fi
+
 echo "3. Deploying to Cloud Run..."
 gcloud run deploy "${SERVICE_NAME}" \
     --image="${APP_IMAGE}" \
@@ -125,7 +145,8 @@ gcloud run deploy "${SERVICE_NAME}" \
     --memory="1Gi" \
     --cpu="1" \
     --max-instances="${MAX_INSTANCES}" \
-    --set-env-vars="BASE_GCS_URI=${BASE_GCS_URI}" \
+    --set-env-vars="${ENV_VARS}" \
+    "${SECRET_FLAGS[@]}" \
     --quiet
 
 NEW_SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} --project ${PROJECT_ID} --region ${REGION} --format='value(status.url)')

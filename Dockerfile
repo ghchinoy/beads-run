@@ -39,17 +39,24 @@ RUN apk add --no-cache bash ca-certificates curl git libstdc++ libgcc
 
 RUN curl -fsSL "https://github.com/dolthub/dolt/releases/download/${DOLT_VERSION}/install.sh" | bash
 
+RUN addgroup -S beads \
+ && adduser -S -G beads -h /home/beads beads \
+ && mkdir -p /app /tmp/beads-workspaces \
+ && chown -R beads:beads /app /tmp/beads-workspaces
+
+WORKDIR /app
+COPY --chown=beads:beads --from=go-builder /app/beads-api .
+COPY --from=go-builder /go/bin/bd /usr/local/bin/bd
+COPY --chown=beads:beads --from=ui-builder /ui/dist ./ui/dist
+
+USER beads
+ENV HOME=/home/beads
 # Dolt needs a commit identity to author the merge commits a pull creates;
 # without one even a no-op pull fails.
 RUN dolt config --global --add user.name "beads-run" \
  && dolt config --global --add user.email "beads-run@localhost" \
  && git config --global user.name "beads-run" \
  && git config --global user.email "beads-run@localhost"
-
-WORKDIR /app
-COPY --from=go-builder /app/beads-api .
-COPY --from=go-builder /go/bin/bd /usr/local/bin/bd
-COPY --from=ui-builder /ui/dist ./ui/dist
 
 ENV PORT=8080
 # Required at deploy time, e.g. gs://your-bucket/base-folder

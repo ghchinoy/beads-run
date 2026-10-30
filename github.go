@@ -498,7 +498,10 @@ type githubSource struct {
 
 func newGitHubSource(watched []ghRepo, token string, ttl time.Duration) *githubSource {
 	return &githubSource{
-		client:     &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{
+			Timeout:       10 * time.Second,
+			CheckRedirect: checkGitHubRedirect,
+		},
 		rawBaseURL: defaultGHRawURL,
 		apiBaseURL: defaultGHAPIURL,
 		token:      strings.TrimSpace(token),
@@ -507,6 +510,18 @@ func newGitHubSource(watched []ghRepo, token string, ttl time.Duration) *githubS
 		now:        time.Now,
 		entries:    make(map[string]*ghCacheEntry),
 	}
+}
+
+// checkGitHubRedirect bounds redirect hops and strips Authorization headers if
+// a redirect ever leaves the originating host.
+func checkGitHubRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("stopped after 5 redirects")
+	}
+	if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+		req.Header.Del("Authorization")
+	}
+	return nil
 }
 
 // WatchedIDs returns the canonical project IDs ("gh:owner:repo") for all

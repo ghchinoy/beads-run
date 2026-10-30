@@ -329,6 +329,25 @@ func TestGitHubServerRoutes(t *testing.T) {
 	}
 }
 
+func TestCheckGitHubRedirect(t *testing.T) {
+	originReq := httptest.NewRequest(http.MethodGet, "https://api.github.com/repos/acme/demo/contents/.beads/issues.jsonl", nil)
+	originReq.Header.Set("Authorization", "Bearer secret-token")
+
+	crossHostReq := httptest.NewRequest(http.MethodGet, "https://objects.githubusercontent.com/blob", nil)
+	crossHostReq.Header.Set("Authorization", "Bearer secret-token")
+	if err := checkGitHubRedirect(crossHostReq, []*http.Request{originReq}); err != nil {
+		t.Fatalf("checkGitHubRedirect(crossHost) error = %v, want nil", err)
+	}
+	if got := crossHostReq.Header.Get("Authorization"); got != "" {
+		t.Errorf("checkGitHubRedirect(crossHost) Authorization = %q, want empty", got)
+	}
+
+	manyVia := []*http.Request{originReq, originReq, originReq, originReq, originReq}
+	if err := checkGitHubRedirect(crossHostReq, manyVia); err == nil {
+		t.Errorf("checkGitHubRedirect(5 hops) error = nil, want redirect limit error")
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {

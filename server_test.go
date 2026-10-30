@@ -176,6 +176,15 @@ func TestServerRoutes(t *testing.T) {
 			if rec.Code != tc.wantStatus {
 				t.Errorf("%s %s status = %d, want %d (body %q)", tc.method, tc.path, rec.Code, tc.wantStatus, gotBody)
 			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("%s %s X-Content-Type-Options = %q, want %q", tc.method, tc.path, got, "nosniff")
+			}
+			if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("%s %s X-Frame-Options = %q, want %q", tc.method, tc.path, got, "DENY")
+			}
+			if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+				t.Errorf("%s %s Referrer-Policy = %q, want %q", tc.method, tc.path, got, "no-referrer")
+			}
 			if !strings.Contains(gotBody, tc.wantBody) {
 				t.Errorf("%s %s body = %q, want substring %q", tc.method, tc.path, gotBody, tc.wantBody)
 			}
