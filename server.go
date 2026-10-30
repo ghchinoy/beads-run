@@ -46,7 +46,15 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project_id}/timeline", s.handleTimeline)
 	mux.HandleFunc("POST /api/projects/{project_id}/sync", s.handleSync)
 	mux.Handle("GET /", http.FileServer(http.Dir(s.uiDir)))
-	return mux
+	return withSecurityHeaders(mux)
+}
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *server) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +79,7 @@ func (s *server) handleListIssues(all bool) http.HandlerFunc {
 	bdFallback := s.bdHandler(args...)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if isGitHubProject(r) {
-			snap, _, ok := s.resolveGitHubRepo(w, r)
+			snap, ok := s.resolveGitHubRepo(w, r)
 			if !ok {
 				return
 			}
@@ -88,7 +96,7 @@ func (s *server) handleListIssues(all bool) http.HandlerFunc {
 
 func (s *server) handleEpics(w http.ResponseWriter, r *http.Request) {
 	if isGitHubProject(r) {
-		snap, _, ok := s.resolveGitHubRepo(w, r)
+		snap, ok := s.resolveGitHubRepo(w, r)
 		if !ok {
 			return
 		}
@@ -100,7 +108,7 @@ func (s *server) handleEpics(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if isGitHubProject(r) {
-		snap, _, ok := s.resolveGitHubRepo(w, r)
+		snap, ok := s.resolveGitHubRepo(w, r)
 		if !ok {
 			return
 		}
@@ -134,7 +142,7 @@ func (s *server) handleShowIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isGitHubProject(r) {
-		snap, _, ok := s.resolveGitHubRepo(w, r)
+		snap, ok := s.resolveGitHubRepo(w, r)
 		if !ok {
 			return
 		}
@@ -167,7 +175,7 @@ func (s *server) handleShowIssue(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	if isGitHubProject(r) {
-		snap, _, ok := s.resolveGitHubRepo(w, r)
+		snap, ok := s.resolveGitHubRepo(w, r)
 		if !ok {
 			return
 		}
@@ -323,7 +331,7 @@ type projectTimeline struct {
 
 func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	if isGitHubProject(r) {
-		if _, _, ok := s.resolveGitHubRepo(w, r); !ok {
+		if _, ok := s.resolveGitHubRepo(w, r); !ok {
 			return
 		}
 		writeJSON(r.Context(), w, http.StatusOK, projectTimeline{
@@ -390,7 +398,7 @@ func isTableNotFound(err error, table string) bool {
 // forces a fresh fetch of .beads/issues.jsonl.
 func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
 	if isGitHubProject(r) {
-		snap, _, ok := s.resolveGitHubRepoForce(w, r, true)
+		snap, ok := s.resolveGitHubRepoForce(w, r, true)
 		if !ok {
 			return
 		}
@@ -428,20 +436,20 @@ func isGitHubProject(r *http.Request) bool {
 	return strings.HasPrefix(r.PathValue("project_id"), "gh:")
 }
 
-func (s *server) resolveGitHubRepo(w http.ResponseWriter, r *http.Request) (*jsonlSnapshot, ghRepo, bool) {
+func (s *server) resolveGitHubRepo(w http.ResponseWriter, r *http.Request) (*jsonlSnapshot, bool) {
 	return s.resolveGitHubRepoForce(w, r, false)
 }
 
-func (s *server) resolveGitHubRepoForce(w http.ResponseWriter, r *http.Request, forceRefresh bool) (*jsonlSnapshot, ghRepo, bool) {
+func (s *server) resolveGitHubRepoForce(w http.ResponseWriter, r *http.Request, forceRefresh bool) (*jsonlSnapshot, bool) {
 	rawID := r.PathValue("project_id")
 	repo, ok := parseGitHubProjectID(rawID)
 	if !ok {
 		writeError(r.Context(), w, http.StatusBadRequest, "invalid project_id")
-		return nil, ghRepo{}, false
+		return nil, false
 	}
 	if s.github == nil {
 		writeError(r.Context(), w, http.StatusNotFound, "unknown project")
-		return nil, ghRepo{}, false
+		return nil, false
 	}
 	userToken := r.Header.Get(userTokenHeader)
 	snap, isPrivate, err := s.github.Snapshot(r.Context(), repo, userToken, forceRefresh)
@@ -451,19 +459,19 @@ func (s *server) resolveGitHubRepoForce(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case errors.Is(err, errInvalidGitHubToken):
 		writeError(r.Context(), w, http.StatusBadRequest, "invalid github token")
-		return nil, ghRepo{}, false
+		return nil, false
 	case errors.Is(err, errGitHubUnauthorized):
 		writeError(r.Context(), w, http.StatusUnauthorized, "github authentication failed; check token permissions")
-		return nil, ghRepo{}, false
+		return nil, false
 	case errors.Is(err, errGitHubNotFound):
 		writeError(r.Context(), w, http.StatusNotFound, "github repository or .beads/issues.jsonl not found")
-		return nil, ghRepo{}, false
+		return nil, false
 	case err != nil:
 		slog.ErrorContext(r.Context(), "fetching github snapshot", "project", rawID, "error", err)
 		writeError(r.Context(), w, http.StatusBadGateway, "failed to fetch github issues")
-		return nil, ghRepo{}, false
+		return nil, false
 	}
-	return snap, repo, true
+	return snap, true
 }
 
 func writeEnvelope(ctx context.Context, w http.ResponseWriter, data any) {

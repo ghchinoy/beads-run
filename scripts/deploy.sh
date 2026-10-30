@@ -31,6 +31,7 @@ fi
 
 export USE_IAP="${USE_IAP:-true}"
 REGION="${REGION:-us-central1}"
+MAX_INSTANCES="${MAX_INSTANCES:-10}"
 
 missing_vars=()
 if [ -z "${PROJECT_ID:-}" ]; then
@@ -123,6 +124,7 @@ gcloud run deploy "${SERVICE_NAME}" \
     --port=8080 \
     --memory="1Gi" \
     --cpu="1" \
+    --max-instances="${MAX_INSTANCES}" \
     --set-env-vars="BASE_GCS_URI=${BASE_GCS_URI}" \
     --quiet
 

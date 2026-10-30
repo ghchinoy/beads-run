@@ -31,21 +31,21 @@ func TestWorkspaceManager_ClonesThenPullsOnInterval(t *testing.T) {
 	}
 	wantInit := [][]string{{"init", "--non-interactive", "--skip-agents", "--remote", "gs://b/proj"}}
 	if diff := cmp.Diff(wantInit, runner.callsTo("init")); diff != "" {
-		t.Errorf("init calls mismatch (-want +got):\n%s", diff)
+		t.Errorf("Do(%q) init calls mismatch (-want +got):\n%s", "proj", diff)
 	}
 
 	do() // Within the pull interval: no pull.
 	if got := len(runner.callsTo("dolt")); got != 0 {
-		t.Errorf("pulls within interval = %d, want 0", got)
+		t.Errorf("Do(%q) pulls within interval = %d, want 0", "proj", got)
 	}
 
 	now = now.Add(time.Minute)
 	do()
 	if diff := cmp.Diff([][]string{{"dolt", "pull"}}, runner.callsTo("dolt")); diff != "" {
-		t.Errorf("pull calls after interval mismatch (-want +got):\n%s", diff)
+		t.Errorf("Do(%q) pull calls after interval mismatch (-want +got):\n%s", "proj", diff)
 	}
 	if got := len(runner.callsTo("init")); got != 1 {
-		t.Errorf("init calls = %d, want 1", got)
+		t.Errorf("Do(%q) init calls = %d, want 1", "proj", got)
 	}
 }
 
@@ -73,7 +73,7 @@ func TestWorkspaceManager_FailedCloneIsRetried(t *testing.T) {
 		t.Errorf("Do(%q) called fn despite failed init", "proj")
 	}
 	if _, statErr := os.Stat(filepath.Join(root, "proj")); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("workspace dir after failed init: Stat error = %v, want not-exist", statErr)
+		t.Errorf("os.Stat(%q) after failed Do(%q) error = %v, want not-exist", filepath.Join(root, "proj"), "proj", statErr)
 	}
 
 	delete(runner.results, "init")
@@ -81,6 +81,6 @@ func TestWorkspaceManager_FailedCloneIsRetried(t *testing.T) {
 		t.Errorf("Do(%q) retry error = %v, want nil", "proj", err)
 	}
 	if got := len(runner.callsTo("init")); got != 2 {
-		t.Errorf("init calls = %d, want 2", got)
+		t.Errorf("Do(%q) retry init calls = %d, want 2", "proj", got)
 	}
 }

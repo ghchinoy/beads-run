@@ -26,6 +26,12 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
   - Ad-hoc private repos use a per-user `X-GitHub-Token` header with SHA-256-isolated in-memory cache keys (`u:<hash>:gh:<owner>:<repo>`) and `Cache-Control: private, no-store`.
 - **UI Design System (`ui/`):**
   - Built with Lit 3 and **Luminous (`@ghchinoy/luminous-lit`)**, vendored as a local tarball in `ui/vendor/ghchinoy-luminous-lit-*.tgz` (and copied into the Docker build stage before `npm ci` in `Dockerfile`). When upgrading Luminous, pack the updated `.tgz` into `ui/vendor/` and update `ui/package.json`.
+- **Architecture Diagrams (`docs/architecture.dot`):**
+  - Rendered in light mode (`docs/architecture-light.webp`) via `make diagram` using `../graphviz-style/theme/luminous.gvpr -a light`. Never commit `*.png` or `*.svg` previews.
+- **Deployment Config (`.env`):**
+  - `scripts/deploy.sh` reads `PROJECT_ID`, `BASE_GCS_URI`, `USE_IAP`, and `IAP_GROUP` from a gitignored `.env` file (template in `.env.example`) and fails fast if required variables are missing.
+- **Go Unit Testing (`*_test.go`):**
+  - Follow `go-readability` table-driven test conventions (`cmp.Diff`, `got`/`want`) and prefer `http.RoundTripper` fakes (`roundTripFunc`) over `httptest.NewServer` so tests pass inside network-isolated sandboxes without binding `127.0.0.1`.
 
 ## Quick Reference
 
@@ -105,6 +111,10 @@ bd sync               # Sync Dolt database with GCS remote
    ```
 5. **Clean up** - Clear stashes, prune remote branches
 6. **Verify** - All changes committed AND pushed, and `bd doctor` shows 0 errors
+   - If `bd sync` pulls a remote commit from another clone that causes `bd doctor` to report `Repo Fingerprint` or `Clone-Local FKs`, repair with:
+     ```bash
+     bd migrate --update-repo-id --yes && bd doctor --fix --yes && (bd vc commit -m "update repo_id metadata" || true) && bd dolt push --no-adopt
+     ```
 7. **Hand off** - Provide context for next session
 
 **CRITICAL RULES:**
