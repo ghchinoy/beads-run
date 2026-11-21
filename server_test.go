@@ -37,13 +37,13 @@ func TestServerRoutes(t *testing.T) {
 			name: "list_open_issues", method: "GET", path: "/api/projects/proj/issues",
 			results:    map[string]fakeResult{"list": {out: []byte(listOut)}},
 			wantStatus: http.StatusOK, wantBody: `"proj-1"`,
-			wantArgs: []string{"list", "--status", openStatuses, "--limit", "0", "--json"},
+			wantArgs: []string{"list", "--status", openStatuses, "--limit", "0", "--brief", "--json"},
 		},
 		{
 			name: "list_all_issues", method: "GET", path: "/api/projects/proj/issues/all",
 			results:    map[string]fakeResult{"list": {out: []byte(listOut)}},
 			wantStatus: http.StatusOK,
-			wantArgs:   []string{"list", "--all", "--limit", "0", "--json"},
+			wantArgs:   []string{"list", "--all", "--limit", "0", "--brief", "--json"},
 		},
 		{
 			name: "show_issue", method: "GET", path: "/api/projects/proj/issues/proj-1",
@@ -77,7 +77,7 @@ func TestServerRoutes(t *testing.T) {
 			name: "graph", method: "GET", path: "/api/projects/proj/graph?all=true",
 			results:    map[string]fakeResult{"list": {out: []byte(listOut)}},
 			wantStatus: http.StatusOK, wantBody: `"nodes":[{"data":{"id":"proj-1"`,
-			wantArgs: []string{"list", "--all", "--limit", "0", "--json"},
+			wantArgs: []string{"list", "--all", "--limit", "0", "--brief", "--json"},
 		},
 		{
 			name: "epics", method: "GET", path: "/api/projects/proj/epics",

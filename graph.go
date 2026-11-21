@@ -21,7 +21,8 @@ type graphNodeData struct {
 	IssueType string `json:"issue_type"`
 	Assignee  string `json:"assignee,omitempty"`
 	// Parent makes the node a child of a compound (epic) node.
-	Parent string `json:"parent,omitempty"`
+	Parent string   `json:"parent,omitempty"`
+	Labels []string `json:"labels,omitempty"`
 }
 
 // graphEdgeData is the "data" object of a Cytoscape.js edge.
@@ -69,6 +70,7 @@ func buildIssueGraph(issues []issue) issueGraph {
 			Priority:  is.Priority,
 			IssueType: is.IssueType,
 			Assignee:  is.Assignee,
+			Labels:    slices.Clone(is.Labels),
 		}
 		if present[is.Parent] {
 			node.Parent = is.Parent

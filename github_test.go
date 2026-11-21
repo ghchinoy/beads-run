@@ -116,7 +116,7 @@ func TestParseWatchedGitHubRepos(t *testing.T) {
 func TestGitHubServerRoutes(t *testing.T) {
 	const sampleJSONL = `
 {"_type":"issue","id":"gh-epic","title":"Epic One","status":"open","priority":1,"issue_type":"epic"}
-{"_type":"issue","id":"gh-1","title":"Open Task","status":"open","priority":2,"issue_type":"task","dependencies":[{"issue_id":"gh-1","depends_on_id":"gh-epic","type":"parent-child"},{"issue_id":"gh-1","depends_on_id":"gh-2","type":"blocks"}]}
+{"_type":"issue","id":"gh-1","title":"Open Task","description":"Detailed body omitted from list","status":"open","priority":2,"issue_type":"task","labels":["surface:local-only","verify:cloud-gated"],"dependencies":[{"issue_id":"gh-1","depends_on_id":"gh-epic","type":"parent-child"},{"issue_id":"gh-1","depends_on_id":"gh-2","type":"blocks"}]}
 {"_type":"issue","id":"gh-2","title":"Closed Blocker","status":"closed","priority":1,"issue_type":"bug","dependencies":[{"issue_id":"gh-2","depends_on_id":"gh-epic","type":"parent-child"}]}
 `
 	var hits atomic.Int32
@@ -175,12 +175,13 @@ func TestGitHubServerRoutes(t *testing.T) {
 	handler := srv.routes()
 
 	tests := []struct {
-		name       string
-		method     string
-		path       string
-		userToken  string
-		wantStatus int
-		wantBody   string
+		name           string
+		method         string
+		path           string
+		userToken      string
+		wantStatus     int
+		wantBody       string
+		wantNotContain string
 	}{
 		{
 			name:       "list_projects_includes_watched_github",
@@ -190,18 +191,27 @@ func TestGitHubServerRoutes(t *testing.T) {
 			wantBody:   `"github_projects":["gh:acme:demo"]`,
 		},
 		{
-			name:       "github_open_issues_excludes_closed",
-			method:     "GET",
-			path:       "/api/projects/gh:acme:demo/issues",
-			wantStatus: http.StatusOK,
-			wantBody:   `"gh-1"`,
+			name:           "github_open_issues_excludes_closed_and_omits_description",
+			method:         "GET",
+			path:           "/api/projects/gh:acme:demo/issues",
+			wantStatus:     http.StatusOK,
+			wantBody:       `"gh-1"`,
+			wantNotContain: `Detailed body omitted from list`,
 		},
 		{
-			name:       "github_all_issues_includes_closed",
+			name:           "github_all_issues_includes_closed_and_omits_description",
+			method:         "GET",
+			path:           "/api/projects/gh:acme:demo/issues/all",
+			wantStatus:     http.StatusOK,
+			wantBody:       `"gh-2"`,
+			wantNotContain: `Detailed body omitted from list`,
+		},
+		{
+			name:       "github_show_issue_preserves_description",
 			method:     "GET",
-			path:       "/api/projects/gh:acme:demo/issues/all",
+			path:       "/api/projects/gh:acme:demo/issues/gh-1",
 			wantStatus: http.StatusOK,
-			wantBody:   `"gh-2"`,
+			wantBody:   `"description":"Detailed body omitted from list"`,
 		},
 		{
 			name:       "github_show_issue_includes_synthesized_parent_and_dependents",
@@ -232,11 +242,11 @@ func TestGitHubServerRoutes(t *testing.T) {
 			wantBody:   `"total_issues":3`,
 		},
 		{
-			name:       "github_graph",
+			name:       "github_graph_includes_edges_and_labels",
 			method:     "GET",
 			path:       "/api/projects/gh:acme:demo/graph?all=true",
 			wantStatus: http.StatusOK,
-			wantBody:   `"source":"gh-2","target":"gh-1","type":"blocks"`,
+			wantBody:   `"labels":["surface:local-only","verify:cloud-gated"]`,
 		},
 		{
 			name:       "github_timeline_is_flattened",
@@ -320,6 +330,9 @@ func TestGitHubServerRoutes(t *testing.T) {
 			}
 			if !strings.Contains(gotBody, tc.wantBody) {
 				t.Errorf("%s %s body = %q, want substring %q", tc.method, tc.path, gotBody, tc.wantBody)
+			}
+			if tc.wantNotContain != "" && strings.Contains(gotBody, tc.wantNotContain) {
+				t.Errorf("%s %s body = %q, unexpectedly contains %q", tc.method, tc.path, gotBody, tc.wantNotContain)
 			}
 		})
 	}

@@ -120,6 +120,7 @@ type issue struct {
 	IssueType    string            `json:"issue_type"`
 	Assignee     string            `json:"assignee,omitempty"`
 	Parent       string            `json:"parent,omitempty"`
+	Labels       []string          `json:"labels,omitempty"`
 	Dependencies []issueDependency `json:"dependencies,omitempty"`
 }
 

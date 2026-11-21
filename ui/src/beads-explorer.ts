@@ -36,7 +36,16 @@ import type { LumiTextInput } from '@ghchinoy/luminous-lit/components/lumi-text-
 
 import './beads-board';
 import './beads-details';
+import './beads-dispatch';
 import './beads-tree';
+import {
+  DispatchFilterChangeEvent,
+} from './beads-dispatch';
+import {
+  DEFAULT_NAMESPACE,
+  EMPTY_DISPATCH_FILTER,
+  type DispatchFilter,
+} from './dispatch-model';
 import {
   fetchIssue,
   fetchIssues,
@@ -53,13 +62,14 @@ import {
 } from './api';
 import { IssueSelectEvent } from './presentation';
 
-const VIEWS = ['tree', 'graph', 'board', 'timeline'] as const;
+const VIEWS = ['tree', 'graph', 'board', 'dispatch', 'timeline'] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_TABS: LumiTabItem[] = [
   { value: 'tree', label: 'Tree' },
   { value: 'graph', label: 'Graph' },
   { value: 'board', label: 'Board' },
+  { value: 'dispatch', label: 'Dispatch' },
   { value: 'timeline', label: 'Timeline' },
 ];
 
@@ -215,6 +225,7 @@ export class BeadsExplorer extends LitElement {
   @state() private githubTokenInput = '';
   @state() private githubRememberToken = false;
   @state() private githubInputError: string | null = null;
+  @state() private dispatchFilter: DispatchFilter = { ...EMPTY_DISPATCH_FILTER };
   /** Bumped on every refresh so self-fetching views reload. */
   @state() private refreshKey = 0;
 
@@ -259,6 +270,13 @@ export class BeadsExplorer extends LitElement {
     if (view && VIEWS.includes(view)) this.view = view;
     this.showAll = params.get('all') === 'true';
     this.selectedId = params.get('issue') ?? '';
+    this.dispatchFilter = {
+      role: params.get('role') ?? '',
+      surface: params.get('surface') ?? '',
+      readyOnly: params.get('ready') === 'true',
+      namespace: params.get('ns') || DEFAULT_NAMESPACE,
+      query: params.get('q') ?? '',
+    };
   }
 
   private writeURL() {
@@ -267,6 +285,15 @@ export class BeadsExplorer extends LitElement {
     if (this.view !== 'tree') params.set('view', this.view);
     if (this.showAll) params.set('all', 'true');
     if (this.selectedId) params.set('issue', this.selectedId);
+    if (this.view === 'dispatch') {
+      if (this.dispatchFilter.role) params.set('role', this.dispatchFilter.role);
+      if (this.dispatchFilter.surface) params.set('surface', this.dispatchFilter.surface);
+      if (this.dispatchFilter.readyOnly) params.set('ready', 'true');
+      if (this.dispatchFilter.namespace && this.dispatchFilter.namespace !== DEFAULT_NAMESPACE) {
+        params.set('ns', this.dispatchFilter.namespace);
+      }
+      if (this.dispatchFilter.query) params.set('q', this.dispatchFilter.query);
+    }
     const query = params.toString();
     history.replaceState(null, '', query ? `?${query}` : location.pathname);
   }
@@ -406,8 +433,14 @@ export class BeadsExplorer extends LitElement {
     this.issues = [];
     this.selectedId = '';
     this.selected = null;
+    this.dispatchFilter = { ...EMPTY_DISPATCH_FILTER };
     this.writeURL();
     void this.loadIssues();
+  }
+
+  private onDispatchFilterChange(e: DispatchFilterChangeEvent) {
+    this.dispatchFilter = e.filter;
+    this.writeURL();
   }
 
   private onShowAllChange(e: CustomEvent<{ checked: boolean }>) {
@@ -631,6 +664,13 @@ export class BeadsExplorer extends LitElement {
           .selectedId=${this.selectedId}
           ?showClosed=${this.showAll}
         ></beads-board>`;
+      case 'dispatch':
+        return html`<beads-dispatch
+          .issues=${this.issues}
+          .selectedId=${this.selectedId}
+          .filter=${this.dispatchFilter}
+          @dispatch-filter-change=${this.onDispatchFilterChange}
+        ></beads-dispatch>`;
       case 'graph':
         return html`<beads-graph
           .projectId=${this.projectId}

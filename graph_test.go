@@ -15,6 +15,7 @@ func TestBuildIssueGraph(t *testing.T) {
 		{
 			ID: "demo-1.1", Title: "A", Status: "in_progress", Priority: 2, IssueType: "task",
 			Assignee: "ada", Parent: "demo-1",
+			Labels: []string{"surface:local-only", "verify:cloud-gated"},
 			Dependencies: []issueDependency{
 				{IssueID: "demo-1.1", DependsOnID: "demo-1", Type: depParentChild},
 				{IssueID: "demo-1.1", DependsOnID: "demo-9", Type: depRelatesTo},
@@ -40,7 +41,7 @@ func TestBuildIssueGraph(t *testing.T) {
 	want := issueGraph{
 		Nodes: []graphNode{
 			{Data: graphNodeData{ID: "demo-1", Label: "Epic", Status: "open", Priority: 1, IssueType: "epic"}},
-			{Data: graphNodeData{ID: "demo-1.1", Label: "A", Status: "in_progress", Priority: 2, IssueType: "task", Assignee: "ada", Parent: "demo-1"}},
+			{Data: graphNodeData{ID: "demo-1.1", Label: "A", Status: "in_progress", Priority: 2, IssueType: "task", Assignee: "ada", Parent: "demo-1", Labels: []string{"surface:local-only", "verify:cloud-gated"}}},
 			{Data: graphNodeData{ID: "demo-1.2", Label: "B", Status: "open", Priority: 0, IssueType: "task", Parent: "demo-1"}},
 			{Data: graphNodeData{ID: "demo-9", Label: "Bug", Status: "closed", Priority: 3, IssueType: "bug"}},
 		},

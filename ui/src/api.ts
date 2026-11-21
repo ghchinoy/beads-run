@@ -70,6 +70,7 @@ export interface GraphNodeData {
   issue_type: string;
   assignee?: string;
   parent?: string;
+  labels?: string[];
 }
 
 export interface GraphEdgeData {

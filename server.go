@@ -74,9 +74,9 @@ func (s *server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleListIssues(all bool) http.HandlerFunc {
-	args := []string{"list", "--status", openStatuses, "--limit", "0", "--json"}
+	args := []string{"list", "--status", openStatuses, "--limit", "0", "--brief", "--json"}
 	if all {
-		args = []string{"list", "--all", "--limit", "0", "--json"}
+		args = []string{"list", "--all", "--limit", "0", "--brief", "--json"}
 	}
 	bdFallback := s.bdHandler(args...)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -193,9 +193,9 @@ func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		s.handleGraphAsOf(w, r, projectID, asOf)
 		return
 	}
-	args := []string{"list", "--status", openStatuses, "--limit", "0", "--json"}
+	args := []string{"list", "--status", openStatuses, "--limit", "0", "--brief", "--json"}
 	if r.URL.Query().Get("all") == "true" {
-		args = []string{"list", "--all", "--limit", "0", "--json"}
+		args = []string{"list", "--all", "--limit", "0", "--brief", "--json"}
 	}
 	out, err := s.run(r.Context(), projectID, args...)
 	if err != nil {

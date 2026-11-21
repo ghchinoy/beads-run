@@ -369,9 +369,21 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 		epics = []epicStatusRow{}
 	}
 
+	// Omit free-form descriptions on list responses to match `bd list --brief`,
+	// while details (/issues/{id}) and epics keep the full record.
+	briefAll := make([]jsonlIssue, len(all))
+	briefOpen := make([]jsonlIssue, 0, len(open))
+	for i, iss := range all {
+		iss.Description = ""
+		briefAll[i] = iss
+		if isOpenStatus(iss.Status) {
+			briefOpen = append(briefOpen, iss)
+		}
+	}
+
 	return &jsonlSnapshot{
-		all:     all,
-		open:    open,
+		all:     briefAll,
+		open:    briefOpen,
 		byID:    byID,
 		details: details,
 		epics:   epics,
@@ -433,6 +445,7 @@ func (s *jsonlSnapshot) graphIssues(includeAll bool) []issue {
 			IssueType:    it.IssueType,
 			Assignee:     it.Assignee,
 			Parent:       it.Parent,
+			Labels:       slices.Clone(it.Labels),
 			Dependencies: it.Dependencies,
 		}
 	}
