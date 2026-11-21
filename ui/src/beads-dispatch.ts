@@ -835,7 +835,7 @@ export class BeadsDispatch extends LitElement {
       </section>
 
       <div class="filter-bar" role="toolbar" aria-label="Dispatch filters">
-        <lumi-menu .items=${this.roleMenuItems(roles)}>
+        <lumi-menu width="max-content" max-height="available" .items=${this.roleMenuItems(roles)}>
           <lumi-button slot="trigger" size="s" variant="on-surface" icon="person" trailing-icon="chevronDown">
             ${this.filter.role
               ? this.filter.role === UNASSIGNED_ROLE

@@ -119,7 +119,7 @@ cd ui && npm run dev                          # UI hot reload, proxies /api to :
 ```
 
 All UI fonts (`Google Sans Flex`, `Google Sans Code`) and icons are bundled
-hermetically via `@ghchinoy/luminous-lit` (`ui/vendor/ghchinoy-luminous-lit-0.17.3.tgz`)
+hermetically via `@ghchinoy/luminous-lit` (`ui/vendor/ghchinoy-luminous-lit-0.23.0.tgz`)
 with no external CDN dependencies.
 
 ## Deployment to Cloud Run

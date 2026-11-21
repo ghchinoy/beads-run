@@ -309,7 +309,7 @@ export class BeadsBoard extends LitElement {
           ></lumi-search-bar>
         </div>
 
-        <lumi-menu .items=${this.assigneeMenuItems(assignees)}>
+        <lumi-menu width="max-content" max-height="available" .items=${this.assigneeMenuItems(assignees)}>
           <lumi-button
             slot="trigger"
             size="s"

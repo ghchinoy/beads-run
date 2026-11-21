@@ -721,7 +721,7 @@ export class BeadsExplorer extends LitElement {
           <span class="brand-title">Beads Explorer</span>
         </div>
 
-        <lumi-menu .items=${this.projectMenuItems()}>
+        <lumi-menu width="max-content" max-height="available" .items=${this.projectMenuItems()}>
           <lumi-button
             slot="trigger"
             variant="tonal"
