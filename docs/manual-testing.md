@@ -37,7 +37,7 @@ open http://localhost:8080/
 
 The image pins `bd`, `dolt`, Go, Node, and Alpine versions as build arguments
 at the top of the `Dockerfile`; override one with
-`container build --build-arg BD_VERSION=v1.3.2 ...`.
+`container build --build-arg BD_VERSION=v1.3.4 ...`.
 
 ## Cleanup
 
