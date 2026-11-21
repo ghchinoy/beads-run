@@ -38,6 +38,8 @@ import './beads-board';
 import './beads-details';
 import './beads-dispatch';
 import './beads-tree';
+import { BoardFilterChangeEvent } from './beads-board';
+import { EMPTY_BOARD_FILTER, type BoardFilter } from './board-filter';
 import {
   DispatchFilterChangeEvent,
 } from './beads-dispatch';
@@ -225,6 +227,7 @@ export class BeadsExplorer extends LitElement {
   @state() private githubTokenInput = '';
   @state() private githubRememberToken = false;
   @state() private githubInputError: string | null = null;
+  @state() private boardFilter: BoardFilter = { ...EMPTY_BOARD_FILTER };
   @state() private dispatchFilter: DispatchFilter = { ...EMPTY_DISPATCH_FILTER };
   /** Bumped on every refresh so self-fetching views reload. */
   @state() private refreshKey = 0;
@@ -270,12 +273,16 @@ export class BeadsExplorer extends LitElement {
     if (view && VIEWS.includes(view)) this.view = view;
     this.showAll = params.get('all') === 'true';
     this.selectedId = params.get('issue') ?? '';
+    this.boardFilter = {
+      query: this.view === 'board' ? (params.get('q') ?? '') : '',
+      assignee: this.view === 'board' ? (params.get('assignee') ?? '') : '',
+    };
     this.dispatchFilter = {
       role: params.get('role') ?? '',
       surface: params.get('surface') ?? '',
       readyOnly: params.get('ready') === 'true',
       namespace: params.get('ns') || DEFAULT_NAMESPACE,
-      query: params.get('q') ?? '',
+      query: this.view === 'dispatch' ? (params.get('q') ?? '') : '',
     };
   }
 
@@ -285,6 +292,10 @@ export class BeadsExplorer extends LitElement {
     if (this.view !== 'tree') params.set('view', this.view);
     if (this.showAll) params.set('all', 'true');
     if (this.selectedId) params.set('issue', this.selectedId);
+    if (this.view === 'board') {
+      if (this.boardFilter.query) params.set('q', this.boardFilter.query);
+      if (this.boardFilter.assignee) params.set('assignee', this.boardFilter.assignee);
+    }
     if (this.view === 'dispatch') {
       if (this.dispatchFilter.role) params.set('role', this.dispatchFilter.role);
       if (this.dispatchFilter.surface) params.set('surface', this.dispatchFilter.surface);
@@ -433,9 +444,15 @@ export class BeadsExplorer extends LitElement {
     this.issues = [];
     this.selectedId = '';
     this.selected = null;
+    this.boardFilter = { ...EMPTY_BOARD_FILTER };
     this.dispatchFilter = { ...EMPTY_DISPATCH_FILTER };
     this.writeURL();
     void this.loadIssues();
+  }
+
+  private onBoardFilterChange(e: BoardFilterChangeEvent) {
+    this.boardFilter = e.filter;
+    this.writeURL();
   }
 
   private onDispatchFilterChange(e: DispatchFilterChangeEvent) {
@@ -663,6 +680,8 @@ export class BeadsExplorer extends LitElement {
           .issues=${this.issues}
           .selectedId=${this.selectedId}
           ?showClosed=${this.showAll}
+          .filter=${this.boardFilter}
+          @board-filter-change=${this.onBoardFilterChange}
         ></beads-board>`;
       case 'dispatch':
         return html`<beads-dispatch
