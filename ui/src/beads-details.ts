@@ -1,11 +1,11 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
-import '@ghchinoy/luminous-lit/components/lumi-badge';
-import '@ghchinoy/luminous-lit/components/lumi-box';
-import '@ghchinoy/luminous-lit/components/lumi-flex';
-import '@ghchinoy/luminous-lit/components/lumi-text';
-import '@ghchinoy/luminous-lit/components/lumi-timeline';
+import { lustrousBase, lustrousFocusRing, lustrousStateLayer, lustrousType } from '@ghchinoy/lustrous-lit/theme';
+import '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import '@ghchinoy/lustrous-lit/components/lustrous-box';
+import '@ghchinoy/lustrous-lit/components/lustrous-flex';
+import '@ghchinoy/lustrous-lit/components/lustrous-text';
+import '@ghchinoy/lustrous-lit/components/lustrous-timeline';
 
 import type { IssueDetails, RelatedIssue } from './api';
 import {
@@ -21,9 +21,9 @@ import {
 @customElement('beads-details')
 export class BeadsDetails extends LitElement {
   static override styles = [
-    lumiBase,
-    lumiFocusRing,
-    lumiStateLayer,
+    lustrousBase,
+    lustrousFocusRing,
+    lustrousStateLayer,
     css`
       :host {
         display: block;
@@ -31,21 +31,21 @@ export class BeadsDetails extends LitElement {
       .metadata {
         display: grid;
         grid-template-columns: max-content minmax(0, 1fr);
-        gap: var(--lumi-space-s) var(--lumi-space-l);
+        gap: var(--lustrous-space-s) var(--lustrous-space-l);
         align-items: baseline;
       }
       .label {
-        ${lumiType('body-small-emphasized')}
-        color: var(--lumi-text-muted);
+        ${lustrousType('body-small-emphasized')}
+        color: var(--lustrous-text-muted);
         text-align: end;
       }
       .value {
-        ${lumiType('body-small')}
-        color: var(--lumi-sys-color-on-surface);
+        ${lustrousType('body-small')}
+        color: var(--lustrous-color-on-surface);
         overflow-wrap: anywhere;
       }
       .mono {
-        font-family: var(--lumi-font-code);
+        font-family: var(--lustrous-font-code);
       }
       ul.related {
         list-style: none;
@@ -53,16 +53,16 @@ export class BeadsDetails extends LitElement {
         margin: 0;
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
       }
       .related-item {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-s);
-        padding: var(--lumi-space-xs) var(--lumi-space-s);
-        border-radius: var(--lumi-radius-m);
-        background: var(--lumi-sys-color-surface-container-low);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        gap: var(--lustrous-space-s);
+        padding: var(--lustrous-space-xs) var(--lustrous-space-s);
+        border-radius: var(--lustrous-radius-m);
+        background: var(--lustrous-color-surface-container-low);
+        border: 1px solid var(--lustrous-color-on-surface-low);
         cursor: pointer;
         width: 100%;
         text-align: start;
@@ -70,13 +70,13 @@ export class BeadsDetails extends LitElement {
         color: inherit;
       }
       .related-id {
-        ${lumiType('body-small-emphasized')}
-        font-family: var(--lumi-font-code);
-        color: var(--lumi-sys-color-primary);
+        ${lustrousType('body-small-emphasized')}
+        font-family: var(--lustrous-font-code);
+        color: var(--lustrous-color-primary);
         flex-shrink: 0;
       }
       .related-title {
-        ${lumiType('body-small')}
+        ${lustrousType('body-small')}
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -89,8 +89,8 @@ export class BeadsDetails extends LitElement {
 
   private renderDate(value?: string) {
     const formatted = formatDate(value);
-    if (!formatted) return html`<lumi-text variant="body-small" muted>N/A</lumi-text>`;
-    return html`<lumi-text variant="body-small">${formatted}</lumi-text>`;
+    if (!formatted) return html`<lustrous-text variant="body-small" muted>N/A</lustrous-text>`;
+    return html`<lustrous-text variant="body-small">${formatted}</lustrous-text>`;
   }
 
   private renderLifecycle(issue: IssueDetails) {
@@ -99,31 +99,31 @@ export class BeadsDetails extends LitElement {
     const isStarted = Boolean(issue.started_at) || issue.status === 'in_progress';
 
     return html`
-      <lumi-box margin-top="l">
-        <lumi-text variant="body-medium-emphasized" heading="3" block margin-bottom="s">
+      <lustrous-box margin-top="l">
+        <lustrous-text variant="body-medium-emphasized" heading="3" block margin-bottom="s">
           Lifecycle
-        </lumi-text>
-        <lumi-timeline label="Issue lifecycle">
+        </lustrous-text>
+        <lustrous-timeline label="Issue lifecycle">
           ${issue.created_at
-            ? html`<lumi-timeline-item
+            ? html`<lustrous-timeline-item
                 status=${isStarted || isClosed ? 'past' : 'active'}
                 marker-label="Created"
                 heading="Opened ${issue.created_by ? `by ${issue.created_by}` : ''}"
                 heading-variant="body-medium-emphasized"
                 time-label=${formatDate(issue.created_at)}
-              ></lumi-timeline-item>`
+              ></lustrous-timeline-item>`
             : nothing}
           ${issue.started_at
-            ? html`<lumi-timeline-item
+            ? html`<lustrous-timeline-item
                 status=${isClosed ? 'past' : 'active'}
                 marker-label="In progress"
                 heading="Started ${issue.assignee ? `by ${issue.assignee}` : ''}"
                 heading-variant="body-medium-emphasized"
                 time-label=${formatDate(issue.started_at)}
-              ></lumi-timeline-item>`
+              ></lustrous-timeline-item>`
             : nothing}
           ${issue.closed_at
-            ? html`<lumi-timeline-item
+            ? html`<lustrous-timeline-item
                 status="active"
                 icon="checkCircle"
                 heading="Closed"
@@ -131,22 +131,22 @@ export class BeadsDetails extends LitElement {
                 time-label=${formatDate(issue.closed_at)}
               >
                 ${issue.close_reason
-                  ? html`<lumi-text variant="body-small" muted>${issue.close_reason}</lumi-text>`
+                  ? html`<lustrous-text variant="body-small" muted>${issue.close_reason}</lustrous-text>`
                   : nothing}
-              </lumi-timeline-item>`
+              </lustrous-timeline-item>`
             : nothing}
-        </lumi-timeline>
-      </lumi-box>
+        </lustrous-timeline>
+      </lustrous-box>
     `;
   }
 
   private renderRelated(title: string, related?: RelatedIssue[]) {
     if (!related?.length) return nothing;
     return html`
-      <lumi-box margin-top="l">
-        <lumi-text variant="body-medium-emphasized" heading="3" block margin-bottom="s">
+      <lustrous-box margin-top="l">
+        <lustrous-text variant="body-medium-emphasized" heading="3" block margin-bottom="s">
           ${title}
-        </lumi-text>
+        </lustrous-text>
         <ul class="related">
           ${related.map(
             (r) => html`<li>
@@ -155,9 +155,9 @@ export class BeadsDetails extends LitElement {
                 class="related-item state-layer focus-ring"
                 @click=${() => this.dispatchEvent(new IssueSelectEvent(r.id))}
               >
-                <lumi-badge tone=${statusTone(r.status)}>${statusLabel(r.status)}</lumi-badge>
+                <lustrous-badge tone=${statusTone(r.status)}>${statusLabel(r.status)}</lustrous-badge>
                 ${r.dependency_type
-                  ? html`<lumi-badge tone="default">${r.dependency_type}</lumi-badge>`
+                  ? html`<lustrous-badge tone="default">${r.dependency_type}</lustrous-badge>`
                   : nothing}
                 <span class="related-id">${r.id}</span>
                 <span class="related-title">${r.title}</span>
@@ -165,40 +165,40 @@ export class BeadsDetails extends LitElement {
             </li>`,
           )}
         </ul>
-      </lumi-box>
+      </lustrous-box>
     `;
   }
 
   override render() {
     const issue = this.issue;
     if (!issue) {
-      return html`<lumi-text muted>Select an issue to see details.</lumi-text>`;
+      return html`<lustrous-text muted>Select an issue to see details.</lustrous-text>`;
     }
     return html`
-      <lumi-flex direction="column" gap="m">
-        <lumi-text variant="headline-small" heading="2" block>${issue.title}</lumi-text>
+      <lustrous-flex direction="column" gap="m">
+        <lustrous-text variant="headline-small" heading="2" block>${issue.title}</lustrous-text>
 
-        <lumi-flex gap="xs" wrap="wrap" align="center">
-          <lumi-badge tone="default"><span class="mono">${issue.id}</span></lumi-badge>
-          <lumi-badge tone=${statusTone(issue.status)}>${statusLabel(issue.status)}</lumi-badge>
-          <lumi-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lumi-badge>
-          <lumi-badge tone="default" icon=${typeIcon(issue.issue_type)}>${issue.issue_type}</lumi-badge>
-          ${issue.labels?.map((l) => html`<lumi-badge tone="violet">${l}</lumi-badge>`)}
-        </lumi-flex>
+        <lustrous-flex gap="xs" wrap="wrap" align="center">
+          <lustrous-badge tone="default"><span class="mono">${issue.id}</span></lustrous-badge>
+          <lustrous-badge tone=${statusTone(issue.status)}>${statusLabel(issue.status)}</lustrous-badge>
+          <lustrous-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lustrous-badge>
+          <lustrous-badge tone="default" icon=${typeIcon(issue.issue_type)}>${issue.issue_type}</lustrous-badge>
+          ${issue.labels?.map((l) => html`<lustrous-badge tone="violet">${l}</lustrous-badge>`)}
+        </lustrous-flex>
 
-        <lumi-box background="surface-container" border-radius="l" padding="l">
+        <lustrous-box background="surface-container" border-radius="l" padding="l">
           <div class="metadata">
             <div class="label">Assignee</div>
             <div class="value">
-              ${issue.assignee || html`<lumi-text variant="body-small" muted>Unassigned</lumi-text>`}
+              ${issue.assignee || html`<lustrous-text variant="body-small" muted>Unassigned</lustrous-text>`}
             </div>
             <div class="label">Owner</div>
             <div class="value">
-              ${issue.owner || html`<lumi-text variant="body-small" muted>Unknown</lumi-text>`}
+              ${issue.owner || html`<lustrous-text variant="body-small" muted>Unknown</lustrous-text>`}
             </div>
             <div class="label">Author</div>
             <div class="value">
-              ${issue.created_by || html`<lumi-text variant="body-small" muted>Unknown</lumi-text>`}
+              ${issue.created_by || html`<lustrous-text variant="body-small" muted>Unknown</lustrous-text>`}
             </div>
             <div class="label">Created</div>
             <div class="value">${this.renderDate(issue.created_at)}</div>
@@ -217,21 +217,21 @@ export class BeadsDetails extends LitElement {
                   <div class="value">${issue.close_reason || 'Unknown'}</div>`
               : nothing}
           </div>
-        </lumi-box>
+        </lustrous-box>
 
-        <lumi-box>
-          <lumi-text variant="body-medium-emphasized" heading="3" block margin-bottom="xs">
+        <lustrous-box>
+          <lustrous-text variant="body-medium-emphasized" heading="3" block margin-bottom="xs">
             Description
-          </lumi-text>
+          </lustrous-text>
           ${issue.description
-            ? html`<lumi-text variant="body-medium" wrap="pre-wrap" block>${issue.description}</lumi-text>`
-            : html`<lumi-text variant="body-medium" muted block>No description provided.</lumi-text>`}
-        </lumi-box>
+            ? html`<lustrous-text variant="body-medium" wrap="pre-wrap" block>${issue.description}</lustrous-text>`
+            : html`<lustrous-text variant="body-medium" muted block>No description provided.</lustrous-text>`}
+        </lustrous-box>
 
         ${this.renderLifecycle(issue)}
         ${this.renderRelated('Depends on', issue.dependencies)}
         ${this.renderRelated('Dependents', issue.dependents)}
-      </lumi-flex>
+      </lustrous-flex>
     `;
   }
 }

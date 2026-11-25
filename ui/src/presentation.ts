@@ -1,13 +1,13 @@
 // Shared presentation helpers: badge tones, icons, date formatting, and colors
 // for bd statuses, priorities, and issue types.
 
-import type { LumiBadgeTone } from '@ghchinoy/luminous-lit/components/lumi-badge';
-import type { LumiIconName } from '@ghchinoy/luminous-lit/components/lumi-icon';
+import type { LustrousBadgeTone } from '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import type { LustrousIconName } from '@ghchinoy/lustrous-lit/components/lustrous-icon';
 
 /** Columns of the Kanban board, in display order. */
 export const STATUSES = ['open', 'in_progress', 'blocked', 'deferred', 'closed'] as const;
 
-export function statusTone(status: string): LumiBadgeTone {
+export function statusTone(status: string): LustrousBadgeTone {
   switch (status) {
     case 'open':
       return 'positive';
@@ -22,7 +22,7 @@ export function statusTone(status: string): LumiBadgeTone {
   }
 }
 
-export function priorityTone(priority: number): LumiBadgeTone {
+export function priorityTone(priority: number): LustrousBadgeTone {
   switch (priority) {
     case 0:
       return 'error';
@@ -35,14 +35,14 @@ export function priorityTone(priority: number): LumiBadgeTone {
   }
 }
 
-export function typeIcon(issueType: string): LumiIconName {
+export function typeIcon(issueType: string): LustrousIconName {
   switch (issueType.toLowerCase()) {
     case 'bug':
       return 'flag';
     case 'epic':
       return 'layers';
     case 'feature':
-      return 'spark';
+      return 'bolt';
     case 'task':
       return 'checkBox';
     case 'chore':

@@ -1,38 +1,38 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 
-// Luminous fonts and theme tokens loaded at document level.
-import '@ghchinoy/luminous-lit/fonts.css';
-import '@ghchinoy/luminous-lit/theme.css';
+// Lustrous fonts and theme tokens loaded at document level.
+import '@ghchinoy/lustrous-lit/fonts.css';
+import '@ghchinoy/lustrous-lit/theme.css';
 
 import {
-  LumiViewportController,
-  lumiBase,
-  lumiFocusRing,
-  lumiType,
-  readLumiThemePreference,
-  setLumiTheme,
-  type LumiThemePreference,
-} from '@ghchinoy/luminous-lit/theme';
-import { renderIcon } from '@ghchinoy/luminous-lit/components/lumi-icon';
-import type { LumiMenuItem } from '@ghchinoy/luminous-lit/components/lumi-menu';
-import type { LumiTabItem } from '@ghchinoy/luminous-lit/components/lumi-tabs';
+  LustrousViewportController,
+  lustrousBase,
+  lustrousFocusRing,
+  lustrousType,
+  readLustrousThemePreference,
+  setLustrousTheme,
+  type LustrousThemePreference,
+} from '@ghchinoy/lustrous-lit/theme';
+import { renderIcon } from '@ghchinoy/lustrous-lit/components/lustrous-icon';
+import type { LustrousMenuItem } from '@ghchinoy/lustrous-lit/components/lustrous-menu';
+import type { LustrousTabItem } from '@ghchinoy/lustrous-lit/components/lustrous-tabs';
 
-import '@ghchinoy/luminous-lit/components/lumi-badge';
-import '@ghchinoy/luminous-lit/components/lumi-banner';
-import '@ghchinoy/luminous-lit/components/lumi-box';
-import '@ghchinoy/luminous-lit/components/lumi-button';
-import '@ghchinoy/luminous-lit/components/lumi-dialog';
-import '@ghchinoy/luminous-lit/components/lumi-flex';
-import '@ghchinoy/luminous-lit/components/lumi-glimmer';
-import '@ghchinoy/luminous-lit/components/lumi-icon-button';
-import '@ghchinoy/luminous-lit/components/lumi-menu';
-import '@ghchinoy/luminous-lit/components/lumi-side-panel';
-import '@ghchinoy/luminous-lit/components/lumi-switch';
-import '@ghchinoy/luminous-lit/components/lumi-tabs';
-import '@ghchinoy/luminous-lit/components/lumi-text';
-import '@ghchinoy/luminous-lit/components/lumi-text-input';
-import type { LumiTextInput } from '@ghchinoy/luminous-lit/components/lumi-text-input';
+import '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import '@ghchinoy/lustrous-lit/components/lustrous-banner';
+import '@ghchinoy/lustrous-lit/components/lustrous-box';
+import '@ghchinoy/lustrous-lit/components/lustrous-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-dialog';
+import '@ghchinoy/lustrous-lit/components/lustrous-flex';
+import '@ghchinoy/lustrous-lit/components/lustrous-icon-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-menu';
+import '@ghchinoy/lustrous-lit/components/lustrous-side-panel';
+import '@ghchinoy/lustrous-lit/components/lustrous-skeleton';
+import '@ghchinoy/lustrous-lit/components/lustrous-switch';
+import '@ghchinoy/lustrous-lit/components/lustrous-tabs';
+import '@ghchinoy/lustrous-lit/components/lustrous-text';
+import '@ghchinoy/lustrous-lit/components/lustrous-text-input';
+import type { LustrousTextInput } from '@ghchinoy/lustrous-lit/components/lustrous-text-input';
 
 import './beads-board';
 import './beads-details';
@@ -67,7 +67,7 @@ import { IssueSelectEvent } from './presentation';
 const VIEWS = ['tree', 'graph', 'board', 'dispatch', 'timeline'] as const;
 type View = (typeof VIEWS)[number];
 
-const VIEW_TABS: LumiTabItem[] = [
+const VIEW_TABS: LustrousTabItem[] = [
   { value: 'tree', label: 'Tree' },
   { value: 'graph', label: 'Graph' },
   { value: 'board', label: 'Board' },
@@ -105,43 +105,43 @@ const CADENCES = [
 @customElement('beads-explorer')
 export class BeadsExplorer extends LitElement {
   static override styles = [
-    lumiBase,
-    lumiFocusRing,
+    lustrousBase,
+    lustrousFocusRing,
     css`
       :host {
         display: flex;
         flex-direction: column;
         height: 100vh;
         box-sizing: border-box;
-        background-color: var(--lumi-sys-color-background);
-        color: var(--lumi-sys-color-on-background);
+        background-color: var(--lustrous-color-background);
+        color: var(--lustrous-color-on-background);
       }
       header.topbar {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
         flex-wrap: wrap;
-        padding: var(--lumi-space-m) var(--lumi-space-xl);
-        border-bottom: 1px solid var(--lumi-sys-color-on-surface-low);
-        background: var(--lumi-sys-color-surface);
+        padding: var(--lustrous-space-m) var(--lustrous-space-xl);
+        border-bottom: 1px solid var(--lustrous-color-on-surface-low);
+        background: var(--lustrous-color-surface);
       }
       .brand {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-s);
-        margin-inline-end: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
+        margin-inline-end: var(--lustrous-space-s);
       }
       .brand-title {
-        ${lumiType('body-large-emphasized')}
+        ${lustrousType('body-large-emphasized')}
       }
       .spacer {
         flex: 1;
       }
       .alerts {
-        padding: 0 var(--lumi-space-xl);
+        padding: 0 var(--lustrous-space-xl);
       }
       .alerts:not(:empty) {
-        padding-top: var(--lumi-space-m);
+        padding-top: var(--lustrous-space-m);
       }
       .workspace {
         flex: 1;
@@ -159,23 +159,23 @@ export class BeadsExplorer extends LitElement {
         display: flex;
         flex-direction: column;
         min-height: 0;
-        padding: var(--lumi-space-l) var(--lumi-space-xl);
-        gap: var(--lumi-space-m);
+        padding: var(--lustrous-space-l) var(--lustrous-space-xl);
+        gap: var(--lustrous-space-m);
       }
       .view-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
         flex-wrap: wrap;
       }
       .view-surface {
         flex: 1;
         min-height: 0;
-        background: var(--lumi-sys-color-surface);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-xl);
-        padding: var(--lumi-space-l);
+        background: var(--lustrous-color-surface);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-xl);
+        padding: var(--lustrous-space-l);
         overflow: auto;
         box-sizing: border-box;
       }
@@ -184,26 +184,26 @@ export class BeadsExplorer extends LitElement {
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
         height: 100%;
-        color: var(--lumi-text-muted);
+        color: var(--lustrous-text-muted);
         text-align: center;
       }
-      .glimmer-stack {
+      .skeleton-stack {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-m);
-        padding: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
+        padding: var(--lustrous-space-m);
       }
       .panel-id {
-        ${lumiType('body-small-emphasized')}
-        font-family: var(--lumi-font-code);
-        color: var(--lumi-text-muted);
+        ${lustrousType('body-small-emphasized')}
+        font-family: var(--lustrous-font-code);
+        color: var(--lustrous-text-muted);
       }
     `,
   ];
 
-  private readonly viewport = new LumiViewportController(this);
+  private readonly viewport = new LustrousViewportController(this);
 
   @state() private projects: string[] = [];
   @state() private githubProjects: string[] = [];
@@ -220,7 +220,7 @@ export class BeadsExplorer extends LitElement {
   @state() private error = '';
   @state() private notice = '';
   @state() private refreshCadence = 10_000;
-  @state() private theme: LumiThemePreference = readLumiThemePreference(THEME_STORAGE_KEY);
+  @state() private theme: LustrousThemePreference = readLustrousThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
   @state() private githubDialogEditing = false;
   @state() private githubInput = '';
@@ -236,7 +236,7 @@ export class BeadsExplorer extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    setLumiTheme(this.theme, { storageKey: THEME_STORAGE_KEY });
+    setLustrousTheme(this.theme, { storageKey: THEME_STORAGE_KEY });
     this.recentGithubProjects = loadRecentGitHubProjects();
     this.readURL();
     this.addEventListener(IssueSelectEvent.eventName, this.onIssueSelect);
@@ -479,9 +479,9 @@ export class BeadsExplorer extends LitElement {
     this.startAutoRefresh();
   }
 
-  private setThemePreference(pref: LumiThemePreference) {
+  private setThemePreference(pref: LustrousThemePreference) {
     this.theme = pref;
-    setLumiTheme(pref, { storageKey: THEME_STORAGE_KEY });
+    setLustrousTheme(pref, { storageKey: THEME_STORAGE_KEY });
   }
 
   private async onSync() {
@@ -500,13 +500,13 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
-  private projectMenuItems(): LumiMenuItem[] {
-    const items: LumiMenuItem[] = [];
+  private projectMenuItems(): LustrousMenuItem[] {
+    const items: LustrousMenuItem[] = [];
     if (this.projects.length > 0) {
       items.push(
         { type: 'header', label: 'Federated Projects (GCS)' },
         ...this.projects.map(
-          (p): LumiMenuItem => ({
+          (p): LustrousMenuItem => ({
             type: 'selection',
             selectionType: 'single',
             label: p,
@@ -523,7 +523,7 @@ export class BeadsExplorer extends LitElement {
       items.push(
         { type: 'header', label: 'Watched GitHub Repos' },
         ...this.githubProjects.map(
-          (p): LumiMenuItem => ({
+          (p): LustrousMenuItem => ({
             type: 'selection',
             selectionType: 'single',
             label: formatProjectLabel(p),
@@ -542,7 +542,7 @@ export class BeadsExplorer extends LitElement {
       items.push(
         { type: 'header', label: 'Recent GitHub Repos' },
         ...recentOneOffs.map(
-          (p): LumiMenuItem => ({
+          (p): LustrousMenuItem => ({
             type: 'selection',
             selectionType: 'single',
             label: formatProjectLabel(p),
@@ -591,11 +591,11 @@ export class BeadsExplorer extends LitElement {
     return items;
   }
 
-  private cadenceMenuItems(): LumiMenuItem[] {
+  private cadenceMenuItems(): LustrousMenuItem[] {
     return [
       { type: 'header', label: 'Auto-refresh interval' },
       ...CADENCES.map(
-        (c): LumiMenuItem => ({
+        (c): LustrousMenuItem => ({
           type: 'selection',
           selectionType: 'single',
           label: c.label,
@@ -606,8 +606,8 @@ export class BeadsExplorer extends LitElement {
     ];
   }
 
-  private themeMenuItems(): LumiMenuItem[] {
-    const item = (val: LumiThemePreference, label: string): LumiMenuItem => ({
+  private themeMenuItems(): LustrousMenuItem[] {
+    const item = (val: LustrousThemePreference, label: string): LustrousMenuItem => ({
       type: 'selection',
       selectionType: 'single',
       label,
@@ -617,13 +617,13 @@ export class BeadsExplorer extends LitElement {
     return [{ type: 'header', label: 'Appearance' }, item('light', 'Light'), item('dark', 'Dark'), item('system', 'System')];
   }
 
-  private renderGlimmer() {
+  private renderSkeleton() {
     return html`
-      <div class="glimmer-stack" aria-busy="true" aria-label="Loading">
-        <lumi-glimmer width="65%" height="28"></lumi-glimmer>
-        <lumi-glimmer width="100%" height="56"></lumi-glimmer>
-        <lumi-glimmer width="90%" height="56"></lumi-glimmer>
-        <lumi-glimmer width="80%" height="56"></lumi-glimmer>
+      <div class="skeleton-stack" aria-busy="true" aria-label="Loading">
+        <lustrous-skeleton width="65%" height="28"></lustrous-skeleton>
+        <lustrous-skeleton width="100%" height="56"></lustrous-skeleton>
+        <lustrous-skeleton width="90%" height="56"></lustrous-skeleton>
+        <lustrous-skeleton width="80%" height="56"></lustrous-skeleton>
       </div>
     `;
   }
@@ -633,43 +633,43 @@ export class BeadsExplorer extends LitElement {
     if (!this.projectId) {
       return html`<div class="empty">
         ${renderIcon('folderOpen', 'xl')}
-        <lumi-text variant="body-large" muted>
+        <lustrous-text variant="body-large" muted>
           Select a federated project or open a GitHub repository with a .beads/issues.jsonl export.
-        </lumi-text>
-        <lumi-button variant="tonal" size="s" icon="add" @click=${() => this.openGitHubDialog()}>
+        </lustrous-text>
+        <lustrous-button variant="tonal" size="s" icon="add" @click=${() => this.openGitHubDialog()}>
           Open GitHub Repo…
-        </lumi-button>
+        </lustrous-button>
       </div>`;
     }
     if (this.loading && !this.issues.length) {
-      return this.renderGlimmer();
+      return this.renderSkeleton();
     }
     if (!this.issues.length && this.error && isGitHubProjectId(this.projectId)) {
       const isRecent = this.recentGithubProjects.includes(this.projectId);
       return html`<div class="empty">
         ${renderIcon('lock', 'xl')}
-        <lumi-text variant="body-large">
+        <lustrous-text variant="body-large">
           Unable to read <code>.beads/issues.jsonl</code> from <strong>${formatProjectLabel(this.projectId)}</strong>.
-        </lumi-text>
-        <lumi-text variant="body-small" muted>
+        </lustrous-text>
+        <lustrous-text variant="body-small" muted>
           If this is a private repository (or your session token expired), configure a Personal Access Token with
           <code>Contents: Read-only</code> access.
-        </lumi-text>
-        <lumi-flex gap="s" wrap="wrap" justify="center">
-          <lumi-button variant="tonal" size="s" icon="lock" @click=${() => this.openGitHubDialog(this.projectId)}>
+        </lustrous-text>
+        <lustrous-flex gap="s" wrap="wrap" justify="center">
+          <lustrous-button variant="tonal" size="s" icon="lock" @click=${() => this.openGitHubDialog(this.projectId)}>
             ${hasGitHubToken(this.projectId) ? 'Update Token…' : 'Set Personal Access Token…'}
-          </lumi-button>
+          </lustrous-button>
           ${isRecent
-            ? html`<lumi-button
+            ? html`<lustrous-button
                 variant="on-surface"
                 size="s"
                 icon="remove"
                 @click=${() => this.removeRecentGitHubProject(this.projectId)}
               >
                 Remove from Recent
-              </lumi-button>`
+              </lustrous-button>`
             : nothing}
-        </lumi-flex>
+        </lustrous-flex>
       </div>`;
     }
     switch (this.view) {
@@ -715,14 +715,14 @@ export class BeadsExplorer extends LitElement {
     return html`
       <header class="topbar">
         <div class="brand">
-          <lumi-box display="inline-flex" padding="xs" background="accent-container" border-radius="s">
+          <lustrous-box display="inline-flex" padding="xs" background="accent-container" border-radius="s">
             ${renderIcon('networkNode', 's')}
-          </lumi-box>
+          </lustrous-box>
           <span class="brand-title">Beads Explorer</span>
         </div>
 
-        <lumi-menu width="max-content" max-height="available" .items=${this.projectMenuItems()}>
-          <lumi-button
+        <lustrous-menu width="max-content" max-height="available" .items=${this.projectMenuItems()}>
+          <lustrous-button
             slot="trigger"
             variant="tonal"
             size="s"
@@ -730,24 +730,24 @@ export class BeadsExplorer extends LitElement {
             trailing-icon="chevronDown"
           >
             ${projectLabel}
-          </lumi-button>
-        </lumi-menu>
+          </lustrous-button>
+        </lustrous-menu>
 
         ${isGitHub
           ? html`
-              <lumi-badge tone="accent">GitHub</lumi-badge>
-              <lumi-button
+              <lustrous-badge tone="accent">GitHub</lustrous-badge>
+              <lustrous-button
                 variant="on-surface"
                 size="s"
                 icon=${hasGitHubToken(this.projectId) ? 'verifiedUser' : 'lock'}
                 @click=${() => this.openGitHubDialog(this.projectId)}
               >
                 ${hasGitHubToken(this.projectId) ? 'Token active' : 'Set token…'}
-              </lumi-button>
+              </lustrous-button>
             `
           : nothing}
 
-        <lumi-button
+        <lustrous-button
           variant="on-surface"
           size="s"
           icon="refresh"
@@ -755,15 +755,15 @@ export class BeadsExplorer extends LitElement {
           @click=${() => this.loadIssues()}
         >
           Refresh
-        </lumi-button>
+        </lustrous-button>
 
-        <lumi-switch ?checked=${this.showAll} @lumi-change=${this.onShowAllChange}>
+        <lustrous-switch ?checked=${this.showAll} @lustrous-change=${this.onShowAllChange}>
           Include closed
-        </lumi-switch>
+        </lustrous-switch>
 
         <span class="spacer"></span>
 
-        <lumi-button
+        <lustrous-button
           variant="tonal"
           size="s"
           icon="sync"
@@ -771,114 +771,114 @@ export class BeadsExplorer extends LitElement {
           @click=${this.onSync}
         >
           ${this.syncing ? 'Syncing…' : isGitHub ? 'Pull GitHub' : 'Sync'}
-        </lumi-button>
+        </lustrous-button>
 
-        <lumi-menu .items=${this.cadenceMenuItems()}>
-          <lumi-button slot="trigger" variant="on-surface" size="s" icon="scheduleAuto" trailing-icon="chevronDown">
+        <lustrous-menu .items=${this.cadenceMenuItems()}>
+          <lustrous-button slot="trigger" variant="on-surface" size="s" icon="clock" trailing-icon="chevronDown">
             ${cadenceLabel}
-          </lumi-button>
-        </lumi-menu>
+          </lustrous-button>
+        </lustrous-menu>
 
-        <lumi-menu .items=${this.themeMenuItems()}>
-          <lumi-icon-button
+        <lustrous-menu .items=${this.themeMenuItems()}>
+          <lustrous-icon-button
             slot="trigger"
             variant="on-surface"
             size="s"
             icon="contrast"
             aria-label="Theme settings"
-          ></lumi-icon-button>
-        </lumi-menu>
+          ></lustrous-icon-button>
+        </lustrous-menu>
       </header>
 
       <div class="alerts">
         ${this.error
-          ? html`<lumi-banner
+          ? html`<lustrous-banner
               variant="error"
               heading="Error"
               description=${this.error}
               dismissible
-              @lumi-close-request=${() => (this.error = '')}
-            ></lumi-banner>`
+              @lustrous-close-request=${() => (this.error = '')}
+            ></lustrous-banner>`
           : nothing}
         ${this.notice
-          ? html`<lumi-banner
+          ? html`<lustrous-banner
               variant="info"
               heading="Sync complete"
               description=${this.notice}
               dismissible
-              @lumi-close-request=${() => (this.notice = '')}
-            ></lumi-banner>`
+              @lustrous-close-request=${() => (this.notice = '')}
+            ></lustrous-banner>`
           : nothing}
       </div>
 
       <div class="workspace ${panelOpen ? panelMode : ''}">
         <main class="main-pane">
           <div class="view-header">
-            <lumi-tabs
+            <lustrous-tabs
               label="Project views"
               .tabs=${VIEW_TABS}
               .value=${this.view}
-              @lumi-change=${this.onTabChange}
-            ></lumi-tabs>
+              @lustrous-change=${this.onTabChange}
+            ></lustrous-tabs>
             ${this.projectId && this.issues.length
-              ? html`<lumi-badge tone="default">${this.issues.length} issues</lumi-badge>`
+              ? html`<lustrous-badge tone="default">${this.issues.length} issues</lustrous-badge>`
               : nothing}
           </div>
           <div class="view-surface">${this.renderActiveView()}</div>
         </main>
 
-        <lumi-side-panel
+        <lustrous-side-panel
           label="Issue details"
           ?open=${panelOpen}
           presentation=${panelMode}
-          @lumi-close-request=${(e: Event) => e.target === e.currentTarget && this.closeDetails()}
+          @lustrous-close-request=${(e: Event) => e.target === e.currentTarget && this.closeDetails()}
         >
-          <lumi-flex slot="header" align="center" justify="space-between" padding="m">
+          <lustrous-flex slot="header" align="center" justify="space-between" padding="m">
             <span class="panel-id">${this.selectedId || 'Issue details'}</span>
-            <lumi-icon-button
+            <lustrous-icon-button
               icon="close"
               size="s"
               variant="on-surface"
               aria-label="Close issue details"
               @click=${this.closeDetails}
-            ></lumi-icon-button>
-          </lumi-flex>
-          <lumi-box padding="l">
+            ></lustrous-icon-button>
+          </lustrous-flex>
+          <lustrous-box padding="l">
             ${this.detailsLoading
-              ? this.renderGlimmer()
+              ? this.renderSkeleton()
               : html`<beads-details .issue=${this.selected}></beads-details>`}
-          </lumi-box>
-        </lumi-side-panel>
+          </lustrous-box>
+        </lustrous-side-panel>
       </div>
 
-      <lumi-dialog
+      <lustrous-dialog
         modal
         heading=${this.githubDialogEditing ? 'Edit GitHub Repository & Token' : 'Open GitHub Repository'}
         primary-action=${this.githubDialogEditing ? 'Save & Reload' : 'Open'}
         secondary-action="Cancel"
         ?open=${this.githubDialogOpen}
-        @lumi-action=${this.onGitHubDialogAction}
-        @lumi-toggle=${(e: CustomEvent<{ open: boolean }>) => {
+        @lustrous-action=${this.onGitHubDialogAction}
+        @lustrous-toggle=${(e: CustomEvent<{ open: boolean }>) => {
           this.githubDialogOpen = e.detail.open;
         }}
       >
-        <lumi-flex direction="column" gap="m">
-          <lumi-text variant="body-small" muted>
+        <lustrous-flex direction="column" gap="m">
+          <lustrous-text variant="body-small" muted>
             Inspect any GitHub repository that exports its issues to <code>.beads/issues.jsonl</code>.
-          </lumi-text>
-          <lumi-text-input
+          </lustrous-text>
+          <lustrous-text-input
             label="Repository or GitHub URL"
             placeholder="owner/repo or https://github.com/owner/repo"
             supporting-text="Optional branch or tag: owner/repo@branch"
             .value=${this.githubInput}
             .error=${this.githubInputError}
             @input=${(e: Event) => {
-              this.githubInput = (e.currentTarget as LumiTextInput).value;
+              this.githubInput = (e.currentTarget as LustrousTextInput).value;
               if (this.githubInputError) this.githubInputError = null;
             }}
             @keydown=${this.onGitHubInputKeydown}
-          ></lumi-text-input>
-          <lumi-text-input
+          ></lustrous-text-input>
+          <lustrous-text-input
             type="password"
             label="Personal Access Token"
             caption="Optional (private repos)"
@@ -886,12 +886,12 @@ export class BeadsExplorer extends LitElement {
             supporting-text="Leave blank for public repos, or clear to remove a saved token."
             .value=${this.githubTokenInput}
             @input=${(e: Event) => {
-              this.githubTokenInput = (e.currentTarget as LumiTextInput).value;
+              this.githubTokenInput = (e.currentTarget as LustrousTextInput).value;
             }}
             @keydown=${this.onGitHubInputKeydown}
           >
             ${this.githubTokenInput
-              ? html`<lumi-icon-button
+              ? html`<lustrous-icon-button
                   slot="trailing"
                   size="s"
                   variant="on-surface"
@@ -900,19 +900,19 @@ export class BeadsExplorer extends LitElement {
                   @click=${() => {
                     this.githubTokenInput = '';
                   }}
-                ></lumi-icon-button>`
+                ></lustrous-icon-button>`
               : nothing}
-          </lumi-text-input>
-          <lumi-switch
+          </lustrous-text-input>
+          <lustrous-switch
             ?checked=${this.githubRememberToken}
-            @lumi-change=${(e: CustomEvent<{ checked: boolean }>) => {
+            @lustrous-change=${(e: CustomEvent<{ checked: boolean }>) => {
               this.githubRememberToken = e.detail.checked;
             }}
           >
             Remember token in this browser (localStorage)
-          </lumi-switch>
-        </lumi-flex>
-      </lumi-dialog>
+          </lustrous-switch>
+        </lustrous-flex>
+      </lustrous-dialog>
     `;
   }
 }

@@ -71,9 +71,9 @@ Many repositories commit `.beads/issues.jsonl` to Git without configuring GCS Do
 
 ## 3. UI Design System (`ui/`)
 
-`Beads Explorer` is built with **Lit 3** and the **Luminous design system (`@ghchinoy/luminous-lit` v0.23.0)**:
-- **Hermetic Bundle:** Vendored as `ui/vendor/ghchinoy-luminous-lit-0.23.0.tgz` with self-hosted `Google Sans Flex` / `Google Sans Code` variable fonts (`@ghchinoy/luminous-lit/fonts.css`), Luminous v24.0 light/dark/system theme tokens (`@ghchinoy/luminous-lit/theme.css`), and 242 inline SVG icons (`renderIcon`) with zero external CDN requests.
-- **Responsive Shell:** Uses `LumiViewportController` to switch `<lumi-side-panel>` between desktop `split` mode and mobile `takeover` mode (`≤959.98px`).
+`Beads Explorer` is built with **Lit 3** and the **Lustrous design system (`@ghchinoy/lustrous-lit` v0.2.0)**:
+- **Hermetic Bundle:** Vendored as `ui/vendor/ghchinoy-lustrous-lit-0.2.0.tgz` with self-hosted `Google Sans Flex` / `Google Sans Code` variable fonts (`@ghchinoy/lustrous-lit/fonts.css`), light/dark/system theme tokens (`@ghchinoy/lustrous-lit/theme.css`), and 197 inline SVG icons (`renderIcon`) with zero external CDN requests.
+- **Responsive Shell:** Uses `LustrousViewportController` to switch `<lustrous-side-panel>` between desktop `split` mode and mobile `takeover` mode (`≤959.98px`).
 
 ---
 

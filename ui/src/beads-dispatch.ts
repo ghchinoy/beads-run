@@ -1,18 +1,18 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
-import { renderIcon } from '@ghchinoy/luminous-lit/components/lumi-icon';
-import type { LumiMenuItem } from '@ghchinoy/luminous-lit/components/lumi-menu';
-import '@ghchinoy/luminous-lit/components/lumi-badge';
-import '@ghchinoy/luminous-lit/components/lumi-button';
-import '@ghchinoy/luminous-lit/components/lumi-checkbox';
-import '@ghchinoy/luminous-lit/components/lumi-icon-button';
-import '@ghchinoy/luminous-lit/components/lumi-menu';
-import '@ghchinoy/luminous-lit/components/lumi-search-bar';
-import type { LumiSearchBar } from '@ghchinoy/luminous-lit/components/lumi-search-bar';
-import '@ghchinoy/luminous-lit/components/lumi-text';
-import '@ghchinoy/luminous-lit/components/lumi-togglable-button';
+import { lustrousBase, lustrousFocusRing, lustrousStateLayer, lustrousType } from '@ghchinoy/lustrous-lit/theme';
+import { renderIcon } from '@ghchinoy/lustrous-lit/components/lustrous-icon';
+import type { LustrousMenuItem } from '@ghchinoy/lustrous-lit/components/lustrous-menu';
+import '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import '@ghchinoy/lustrous-lit/components/lustrous-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-checkbox';
+import '@ghchinoy/lustrous-lit/components/lustrous-icon-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-menu';
+import '@ghchinoy/lustrous-lit/components/lustrous-search-bar';
+import type { LustrousSearchBar } from '@ghchinoy/lustrous-lit/components/lustrous-search-bar';
+import '@ghchinoy/lustrous-lit/components/lustrous-text';
+import '@ghchinoy/lustrous-lit/components/lustrous-togglable-button';
 
 import type { ListedIssue } from './api';
 import {
@@ -87,14 +87,14 @@ interface CopyFeedbackState {
 @customElement('beads-dispatch')
 export class BeadsDispatch extends LitElement {
   static override styles = [
-    lumiBase,
-    lumiFocusRing,
-    lumiStateLayer,
+    lustrousBase,
+    lustrousFocusRing,
+    lustrousStateLayer,
     css`
       :host {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-l);
+        gap: var(--lustrous-space-l);
         min-height: 0;
       }
 
@@ -102,37 +102,37 @@ export class BeadsDispatch extends LitElement {
       .matrix-section {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
       }
       .matrix-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
         flex-wrap: wrap;
       }
       .matrix-caption-text {
-        ${lumiType('body-small-emphasized')}
-        color: var(--lumi-sys-color-on-surface);
+        ${lustrousType('body-small-emphasized')}
+        color: var(--lustrous-color-on-surface);
       }
       .matrix-hint {
-        ${lumiType('caption')}
-        color: var(--lumi-text-muted);
+        ${lustrousType('caption')}
+        color: var(--lustrous-text-muted);
       }
       .matrix-wrapper {
         overflow: auto;
         max-inline-size: 100%;
         max-block-size: min(320px, 45vh);
         container-type: inline-size;
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-l);
-        background: var(--lumi-sys-color-surface-container-low);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
+        background: var(--lustrous-color-surface-container-low);
       }
       table.matrix {
         width: 100%;
         border-collapse: separate;
         border-spacing: 0;
-        ${lumiType('body-small')}
+        ${lustrousType('body-small')}
       }
       table.matrix caption {
         position: absolute;
@@ -152,14 +152,14 @@ export class BeadsDispatch extends LitElement {
       }
       table.matrix th,
       table.matrix td {
-        padding: var(--lumi-space-xs) var(--lumi-space-s);
-        border-bottom: 1px solid var(--lumi-sys-color-on-surface-low);
+        padding: var(--lustrous-space-xs) var(--lustrous-space-s);
+        border-bottom: 1px solid var(--lustrous-color-on-surface-low);
         white-space: nowrap;
       }
       table.matrix thead th {
-        background: var(--lumi-sys-color-surface-container);
-        color: var(--lumi-text-muted);
-        ${lumiType('caption')}
+        background: var(--lustrous-color-surface-container);
+        color: var(--lustrous-text-muted);
+        ${lustrousType('caption')}
         text-align: center;
         font-weight: 600;
       }
@@ -173,10 +173,10 @@ export class BeadsDispatch extends LitElement {
         position: sticky;
         inset-inline-start: 0;
         z-index: 1;
-        background: var(--lumi-sys-color-surface-container-low);
+        background: var(--lustrous-color-surface-container-low);
         text-align: start;
         font-weight: 600;
-        border-inline-end: 1px solid var(--lumi-sys-color-on-surface-low);
+        border-inline-end: 1px solid var(--lustrous-color-on-surface-low);
       }
       table.matrix tbody tr:last-child th,
       table.matrix tbody tr:last-child td {
@@ -191,10 +191,10 @@ export class BeadsDispatch extends LitElement {
         min-inline-size: 44px;
         min-block-size: 28px;
         padding: 2px 8px;
-        border-radius: var(--lumi-radius-s);
+        border-radius: var(--lustrous-radius-s);
         border: 1px solid transparent;
         background: transparent;
-        color: var(--lumi-sys-color-on-surface);
+        color: var(--lustrous-color-on-surface);
         font: inherit;
         font-variant-numeric: tabular-nums;
         cursor: pointer;
@@ -206,28 +206,28 @@ export class BeadsDispatch extends LitElement {
       }
       .matrix-cell-btn:hover,
       .role-cell-btn:hover {
-        background: var(--lumi-sys-color-surface-container-high);
+        background: var(--lustrous-color-surface-container-high);
       }
       .matrix-cell-btn.active,
       .role-cell-btn.active {
-        background: var(--lumi-sys-color-primary-container);
-        color: var(--lumi-sys-color-on-primary-container);
-        border-color: var(--lumi-sys-color-primary);
+        background: var(--lustrous-color-primary-container);
+        color: var(--lustrous-color-on-primary-container);
+        border-color: var(--lustrous-color-primary);
       }
       .matrix-cell-btn.zero {
-        color: var(--lumi-text-muted);
+        color: var(--lustrous-text-muted);
         opacity: 0.45;
       }
       .cell-ready {
         font-weight: 700;
-        color: var(--lumi-sys-color-positive, var(--lumi-sys-color-primary));
+        color: var(--lustrous-color-positive, var(--lustrous-color-primary));
       }
       .matrix-cell-btn.active .cell-ready {
         color: inherit;
       }
       .cell-total {
-        color: var(--lumi-text-muted);
-        ${lumiType('caption')}
+        color: var(--lustrous-text-muted);
+        ${lustrousType('caption')}
       }
       table.matrix td {
         text-align: center;
@@ -246,16 +246,16 @@ export class BeadsDispatch extends LitElement {
           display: none;
         }
         table.matrix tbody tr {
-          margin-block-end: var(--lumi-space-s);
-          border-bottom: 1px solid var(--lumi-sys-color-on-surface-low);
-          padding-block-end: var(--lumi-space-xs);
+          margin-block-end: var(--lustrous-space-s);
+          border-bottom: 1px solid var(--lustrous-color-on-surface-low);
+          padding-block-end: var(--lustrous-space-xs);
         }
         table.matrix tbody th {
           position: sticky;
           inset-block-start: 0;
           z-index: 2;
           border-inline-end: none;
-          background: var(--lumi-sys-color-surface-container);
+          background: var(--lustrous-color-surface-container);
         }
         table.matrix tbody td {
           display: flex;
@@ -266,8 +266,8 @@ export class BeadsDispatch extends LitElement {
         }
         table.matrix tbody td::before {
           content: attr(data-label) ': ';
-          ${lumiType('caption')}
-          color: var(--lumi-text-muted);
+          ${lustrousType('caption')}
+          color: var(--lustrous-text-muted);
           text-align: start;
         }
       }
@@ -277,17 +277,17 @@ export class BeadsDispatch extends LitElement {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: var(--lumi-space-s);
-        padding: var(--lumi-space-s) var(--lumi-space-m);
-        background: var(--lumi-sys-color-surface-container-low);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-l);
+        gap: var(--lustrous-space-s);
+        padding: var(--lustrous-space-s) var(--lustrous-space-m);
+        background: var(--lustrous-color-surface-container-low);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
       }
       .facet-pills {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
       }
       .search-slot {
         flex: 1 1 200px;
@@ -298,43 +298,43 @@ export class BeadsDispatch extends LitElement {
         display: inline-flex;
         align-items: center;
       }
-      .ready-toggle lumi-checkbox {
-        --lumi-checkbox-min-height: 36px;
+      .ready-toggle lustrous-checkbox {
+        --lustrous-checkbox-min-height: 36px;
       }
 
       /* Role swimlanes */
       .lanes {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-        gap: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
         align-items: start;
       }
       .lane {
         display: flex;
         flex-direction: column;
-        background: var(--lumi-sys-color-surface-container-low);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-l);
+        background: var(--lustrous-color-surface-container-low);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
         overflow: hidden;
       }
       .lane-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--lumi-space-s);
-        padding: var(--lumi-space-s) var(--lumi-space-m);
-        border-bottom: 1px solid var(--lumi-sys-color-on-surface-low);
-        background: var(--lumi-sys-color-surface-container);
+        gap: var(--lustrous-space-s);
+        padding: var(--lustrous-space-s) var(--lustrous-space-m);
+        border-bottom: 1px solid var(--lustrous-color-on-surface-low);
+        background: var(--lustrous-color-surface-container);
       }
       .lane-title-group {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
         min-width: 0;
         flex-wrap: wrap;
       }
       .lane-role {
-        ${lumiType('body-medium-emphasized')}
+        ${lustrousType('body-medium-emphasized')}
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -342,8 +342,8 @@ export class BeadsDispatch extends LitElement {
       .lane-cards {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-s);
-        padding: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
+        padding: var(--lustrous-space-s);
       }
 
       /* Cards */
@@ -351,26 +351,26 @@ export class BeadsDispatch extends LitElement {
         position: relative;
         display: flex;
         align-items: stretch;
-        gap: var(--lumi-space-xs);
-        background: var(--lumi-sys-color-surface-bright);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-m);
+        gap: var(--lustrous-space-xs);
+        background: var(--lustrous-color-surface-bright);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-m);
         transition: border-color 150ms ease, box-shadow 150ms ease;
       }
       .card-shell:hover {
-        border-color: var(--lumi-sys-color-primary);
+        border-color: var(--lustrous-color-primary);
       }
       .card-shell.selected {
-        border-color: var(--lumi-sys-color-primary);
-        box-shadow: var(--lumi-sys-elevation-level1);
-        background: var(--lumi-sys-color-primary-container);
-        color: var(--lumi-sys-color-on-primary-container);
+        border-color: var(--lustrous-color-primary);
+        box-shadow: var(--lustrous-elevation-level1);
+        background: var(--lustrous-color-primary-container);
+        color: var(--lustrous-color-on-primary-container);
       }
       .card-main {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-xs);
-        padding: var(--lumi-space-m);
+        gap: var(--lustrous-space-xs);
+        padding: var(--lustrous-space-m);
         flex: 1;
         min-width: 0;
         cursor: pointer;
@@ -379,27 +379,27 @@ export class BeadsDispatch extends LitElement {
         background: transparent;
         font: inherit;
         color: inherit;
-        border-radius: var(--lumi-radius-m);
+        border-radius: var(--lustrous-radius-m);
       }
       .meta {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-xs);
-        color: var(--lumi-text-muted);
+        gap: var(--lustrous-space-xs);
+        color: var(--lustrous-text-muted);
         flex-wrap: wrap;
       }
       .card-shell.selected .meta {
         color: inherit;
       }
       .id {
-        ${lumiType('caption')}
-        font-family: var(--lumi-font-code);
+        ${lustrousType('caption')}
+        font-family: var(--lustrous-font-code);
       }
       .meta .spacer {
         flex: 1;
       }
       .title {
-        ${lumiType('body-small-emphasized')}
+        ${lustrousType('body-small-emphasized')}
         word-break: break-word;
       }
       .badges {
@@ -409,9 +409,9 @@ export class BeadsDispatch extends LitElement {
         gap: 4px;
       }
       .blockers {
-        ${lumiType('caption')}
-        font-family: var(--lumi-font-code);
-        color: var(--lumi-sys-color-error);
+        ${lustrousType('caption')}
+        font-family: var(--lustrous-font-code);
+        color: var(--lustrous-color-error);
       }
       .card-shell.selected .blockers {
         color: inherit;
@@ -427,7 +427,7 @@ export class BeadsDispatch extends LitElement {
       .card-copy-slot {
         display: flex;
         align-items: flex-start;
-        padding: var(--lumi-space-xs) var(--lumi-space-xs) 0 0;
+        padding: var(--lustrous-space-xs) var(--lustrous-space-xs) 0 0;
       }
       .copy-btn {
         display: inline-flex;
@@ -437,37 +437,37 @@ export class BeadsDispatch extends LitElement {
         min-inline-size: 28px;
         min-block-size: 28px;
         padding: 4px 6px;
-        border-radius: var(--lumi-radius-s);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        background: var(--lumi-sys-color-surface);
-        color: var(--lumi-sys-color-on-surface);
+        border-radius: var(--lustrous-radius-s);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        background: var(--lustrous-color-surface);
+        color: var(--lustrous-color-on-surface);
         font: inherit;
-        ${lumiType('caption')}
+        ${lustrousType('caption')}
         cursor: pointer;
         transition: opacity 150ms ease, border-color 150ms ease, background-color 150ms ease;
       }
       .copy-btn:hover {
-        border-color: var(--lumi-sys-color-primary);
-        background: var(--lumi-sys-color-surface-container-high);
+        border-color: var(--lustrous-color-primary);
+        background: var(--lustrous-color-surface-container-high);
       }
       .copy-btn[data-copied] {
-        border-color: var(--lumi-sys-color-primary);
-        background: var(--lumi-sys-color-primary-container);
-        color: var(--lumi-sys-color-on-primary-container);
+        border-color: var(--lustrous-color-primary);
+        background: var(--lustrous-color-primary-container);
+        color: var(--lustrous-color-on-primary-container);
       }
       .copy-btn[data-failed] {
-        border-color: var(--lumi-sys-color-error);
-        color: var(--lumi-sys-color-error);
+        border-color: var(--lustrous-color-error);
+        color: var(--lustrous-color-error);
       }
       .copy-tip {
         position: absolute;
         inset-block-end: calc(100% + 4px);
         inset-inline-end: 0;
         padding: 2px 8px;
-        border-radius: var(--lumi-radius-s);
-        background: var(--lumi-sys-color-inverse-surface, #1f2937);
-        color: var(--lumi-sys-color-inverse-on-surface, #ffffff);
-        ${lumiType('caption')}
+        border-radius: var(--lustrous-radius-s);
+        background: var(--lustrous-color-on-surface);
+        color: var(--lustrous-color-surface);
+        ${lustrousType('caption')}
         white-space: nowrap;
         pointer-events: none;
         opacity: 0;
@@ -498,13 +498,13 @@ export class BeadsDispatch extends LitElement {
       }
 
       .empty {
-        padding: var(--lumi-space-xxl);
+        padding: var(--lustrous-space-2xl);
         text-align: center;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: var(--lumi-space-s);
-        color: var(--lumi-text-muted);
+        gap: var(--lustrous-space-s);
+        color: var(--lustrous-text-muted);
       }
     `,
   ];
@@ -593,7 +593,7 @@ export class BeadsDispatch extends LitElement {
     this.copyTimers.set(key, timer);
   }
 
-  private roleMenuItems(roles: string[]): LumiMenuItem[] {
+  private roleMenuItems(roles: string[]): LustrousMenuItem[] {
     return [
       { type: 'header', label: 'Filter by role (assignee)' },
       {
@@ -604,7 +604,7 @@ export class BeadsDispatch extends LitElement {
         onSelect: () => this.emitFilter({ role: '' }),
       },
       ...roles.map(
-        (role): LumiMenuItem => ({
+        (role): LustrousMenuItem => ({
           type: 'selection',
           selectionType: 'single',
           label: role === UNASSIGNED_ROLE ? 'Unassigned' : role,
@@ -615,11 +615,11 @@ export class BeadsDispatch extends LitElement {
     ];
   }
 
-  private namespaceMenuItems(namespaces: string[]): LumiMenuItem[] {
+  private namespaceMenuItems(namespaces: string[]): LustrousMenuItem[] {
     return [
       { type: 'header', label: 'Label namespace' },
       ...namespaces.map(
-        (ns): LumiMenuItem => ({
+        (ns): LustrousMenuItem => ({
           type: 'selection',
           selectionType: 'single',
           label: `${ns}:*`,
@@ -678,16 +678,16 @@ export class BeadsDispatch extends LitElement {
             ${renderIcon(typeIcon(issue.issue_type), 'xs')}
             <span class="id">${issue.id}</span>
             <span class="spacer"></span>
-            <lumi-badge tone=${stateBadgeTone(item.state)}>${stateBadgeLabel(item.state)}</lumi-badge>
-            <lumi-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lumi-badge>
+            <lustrous-badge tone=${stateBadgeTone(item.state)}>${stateBadgeLabel(item.state)}</lustrous-badge>
+            <lustrous-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lustrous-badge>
           </div>
           <div class="title">${issue.title}</div>
           <div class="badges">
-            <lumi-badge tone=${item.surfaceTone}>${item.surfaceLabel}</lumi-badge>
+            <lustrous-badge tone=${item.surfaceTone}>${item.surfaceLabel}</lustrous-badge>
             ${item.cloudGatedVerify && item.surfaceId !== 'local-cloud-gated'
-              ? html`<lumi-badge tone="warning">verify:cloud-gated</lumi-badge>`
+              ? html`<lustrous-badge tone="warning">verify:cloud-gated</lustrous-badge>`
               : nothing}
-            ${issue.parent ? html`<lumi-badge tone="default" icon="layers">${issue.parent}</lumi-badge>` : nothing}
+            ${issue.parent ? html`<lustrous-badge tone="default" icon="layers">${issue.parent}</lustrous-badge>` : nothing}
           </div>
           ${item.activeBlockers.length
             ? html`<div class="blockers">Blocked by: ${item.activeBlockers.join(', ')}</div>`
@@ -713,12 +713,12 @@ export class BeadsDispatch extends LitElement {
           <div class="lane-title-group">
             ${renderIcon('person', 'xs')}
             <span class="lane-role">${displayRole}</span>
-            <lumi-badge tone="positive">${lane.readyCount} ready</lumi-badge>
+            <lustrous-badge tone="positive">${lane.readyCount} ready</lustrous-badge>
             ${lane.inProgressCount
-              ? html`<lumi-badge tone="accent">${lane.inProgressCount} active</lumi-badge>`
+              ? html`<lustrous-badge tone="accent">${lane.inProgressCount} active</lustrous-badge>`
               : nothing}
             ${lane.blockedCount
-              ? html`<lumi-badge tone="error">${lane.blockedCount} blocked</lumi-badge>`
+              ? html`<lustrous-badge tone="error">${lane.blockedCount} blocked</lustrous-badge>`
               : nothing}
           </div>
           ${this.renderCopyControl(
@@ -752,11 +752,11 @@ export class BeadsDispatch extends LitElement {
       return html`
         <div class="empty">
           ${renderIcon('target', 'xl')}
-          <lumi-text variant="body-large" muted>No active issues to dispatch.</lumi-text>
+          <lustrous-text variant="body-large" muted>No active issues to dispatch.</lustrous-text>
           ${closedExcludedCount
-            ? html`<lumi-text variant="body-small" muted>
+            ? html`<lustrous-text variant="body-small" muted>
                 ${closedExcludedCount} closed issues are excluded from dispatch readiness.
-              </lumi-text>`
+              </lustrous-text>`
             : nothing}
         </div>
       `;
@@ -835,73 +835,73 @@ export class BeadsDispatch extends LitElement {
       </section>
 
       <div class="filter-bar" role="toolbar" aria-label="Dispatch filters">
-        <lumi-menu width="max-content" max-height="available" .items=${this.roleMenuItems(roles)}>
-          <lumi-button slot="trigger" size="s" variant="on-surface" icon="person" trailing-icon="chevronDown">
+        <lustrous-menu width="max-content" max-height="available" .items=${this.roleMenuItems(roles)}>
+          <lustrous-button slot="trigger" size="s" variant="on-surface" icon="person" trailing-icon="chevronDown">
             ${this.filter.role
               ? this.filter.role === UNASSIGNED_ROLE
                 ? 'Unassigned'
                 : this.filter.role
               : 'All roles'}
-          </lumi-button>
-        </lumi-menu>
+          </lustrous-button>
+        </lustrous-menu>
 
-        <lumi-menu .items=${this.namespaceMenuItems(namespaces)}>
-          <lumi-button slot="trigger" size="s" variant="on-surface" icon="filterList" trailing-icon="chevronDown">
+        <lustrous-menu .items=${this.namespaceMenuItems(namespaces)}>
+          <lustrous-button slot="trigger" size="s" variant="on-surface" icon="filterList" trailing-icon="chevronDown">
             ${ns}:*
-          </lumi-button>
-        </lumi-menu>
+          </lustrous-button>
+        </lustrous-menu>
 
         <div class="facet-pills">
           ${showLocalPreset
-            ? html`<lumi-togglable-button
+            ? html`<lustrous-togglable-button
                 size="s"
                 icon="devices"
                 ?selected=${this.filter.surface === 'local-all'}
-                @lumi-change=${(e: CustomEvent<{ selected: boolean }>) => {
+                @lustrous-change=${(e: CustomEvent<{ selected: boolean }>) => {
                   e.preventDefault();
                   this.toggleSurface('local-all');
                 }}
               >
                 Local-Only (All)
-              </lumi-togglable-button>`
+              </lustrous-togglable-button>`
             : nothing}
           ${columns.map(
-            (col) => html`<lumi-togglable-button
+            (col) => html`<lustrous-togglable-button
               size="s"
               ?selected=${this.filter.surface === col.id}
-              @lumi-change=${(e: CustomEvent<{ selected: boolean }>) => {
+              @lustrous-change=${(e: CustomEvent<{ selected: boolean }>) => {
                 e.preventDefault();
                 this.toggleSurface(col.id);
               }}
             >
               ${col.shortLabel}
-            </lumi-togglable-button>`,
+            </lustrous-togglable-button>`,
           )}
         </div>
 
         <span class="ready-toggle">
-          <lumi-checkbox
+          <lustrous-checkbox
             ?checked=${this.filter.readyOnly}
-            @lumi-change=${(e: CustomEvent<{ checked: boolean }>) =>
+            @lustrous-change=${(e: CustomEvent<{ checked: boolean }>) =>
               this.emitFilter({ readyOnly: e.detail.checked })}
           >
             Ready only
-          </lumi-checkbox>
+          </lustrous-checkbox>
         </span>
 
         <div class="search-slot">
-          <lumi-search-bar
+          <lustrous-search-bar
             placeholder="Filter ID, title, label…"
             .value=${this.filter.query}
-            @input=${(e: Event) => this.emitFilter({ query: (e.currentTarget as LumiSearchBar).value })}
-            @lumi-clear=${() => this.emitFilter({ query: '' })}
-          ></lumi-search-bar>
+            @input=${(e: Event) => this.emitFilter({ query: (e.currentTarget as LustrousSearchBar).value })}
+            @lustrous-clear=${() => this.emitFilter({ query: '' })}
+          ></lustrous-search-bar>
         </div>
 
         ${hasFilters
-          ? html`<lumi-button size="s" variant="on-surface" icon="close" @click=${this.clearFilters}>
+          ? html`<lustrous-button size="s" variant="on-surface" icon="close" @click=${this.clearFilters}>
               Clear
-            </lumi-button>`
+            </lustrous-button>`
           : nothing}
       </div>
 
@@ -910,8 +910,8 @@ export class BeadsDispatch extends LitElement {
             ${repeat(lanes, (l) => l.role, (l) => this.renderLane(l, activeSurfaceLabel))}
           </div>`
         : html`<div class="empty">
-            <lumi-text variant="body-medium" muted>No active issues match the current filters.</lumi-text>
-            <lumi-button size="s" variant="tonal" @click=${this.clearFilters}>Clear filters</lumi-button>
+            <lustrous-text variant="body-medium" muted>No active issues match the current filters.</lustrous-text>
+            <lustrous-button size="s" variant="tonal" @click=${this.clearFilters}>Clear filters</lustrous-button>
           </div>`}
     `;
   }

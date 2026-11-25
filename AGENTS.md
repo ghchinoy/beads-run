@@ -25,7 +25,7 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
   - The server-wide `GITHUB_TOKEN` is strictly scoped to repositories in `GITHUB_REPOS` (preventing Confused Deputy probing of arbitrary private repos).
   - Ad-hoc private repos use a per-user `X-GitHub-Token` header with SHA-256-isolated in-memory cache keys (`u:<hash>:gh:<owner>:<repo>`) and `Cache-Control: private, no-store`.
 - **UI Design System (`ui/`):**
-  - Built with Lit 3 and **Luminous (`@ghchinoy/luminous-lit`)**, vendored as a local tarball in `ui/vendor/ghchinoy-luminous-lit-*.tgz` (and copied into the Docker build stage before `npm ci` in `Dockerfile`). When upgrading Luminous, pack the updated `.tgz` into `ui/vendor/` and update `ui/package.json`.
+  - Built with Lit 3 and **Lustrous (`@ghchinoy/lustrous-lit`)**, vendored as a local tarball in `ui/vendor/ghchinoy-lustrous-lit-*.tgz` (and copied into the Docker build stage before `npm ci` in `Dockerfile`). When upgrading Lustrous, pack the updated `.tgz` into `ui/vendor/` and update `ui/package.json`.
 - **Architecture Diagrams (`docs/architecture.dot`):**
   - Rendered in light mode (`docs/architecture-light.webp`) via `make diagram` using `../graphviz-style/theme/luminous.gvpr -a light`. Never commit `*.png` or `*.svg` previews.
 - **Deployment Config (`.env`):**

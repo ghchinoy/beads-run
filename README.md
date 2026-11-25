@@ -17,7 +17,7 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
 
 ## Features
 
-- **Beads Explorer UI** (Lit 3 + Luminous `@ghchinoy/luminous-lit`) at `/`. A
+- **Beads Explorer UI** (Lit 3 + Lustrous `@ghchinoy/lustrous-lit`) at `/`. A
   responsive detail side panel shows the selected issue's dependencies and
   dependents. It has four views:
   - **Tree**: parent/child hierarchy, color-coded by priority with animated
@@ -61,7 +61,7 @@ Source: [docs/architecture.dot](docs/architecture.dot). Full design notes:
 | `gcs.go` | `gs://` parsing, dynamic bucket prefix listing and cache |
 | `github.go` | GitHub `.beads/issues.jsonl` fetcher, in-memory parser, auth & LRU cache |
 | `graph.go` | `bd` issues → Cytoscape elements |
-| `ui/` | Explorer web app (`ui/src/beads-*.ts`, Lit 3 + `@ghchinoy/luminous-lit`) |
+| `ui/` | Explorer web app (`ui/src/beads-*.ts`, Lit 3 + `@ghchinoy/lustrous-lit`) |
 
 ## API
 
@@ -119,7 +119,7 @@ cd ui && npm run dev                          # UI hot reload, proxies /api to :
 ```
 
 All UI fonts (`Google Sans Flex`, `Google Sans Code`) and icons are bundled
-hermetically via `@ghchinoy/luminous-lit` (`ui/vendor/ghchinoy-luminous-lit-0.23.0.tgz`)
+hermetically via `@ghchinoy/lustrous-lit` (`ui/vendor/ghchinoy-lustrous-lit-0.2.0.tgz`)
 with no external CDN dependencies.
 
 ## Deployment to Cloud Run

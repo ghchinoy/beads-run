@@ -1,11 +1,11 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { lumiBase, lumiFocusRing, lumiStateLayer, lumiType } from '@ghchinoy/luminous-lit/theme';
-import { renderIcon } from '@ghchinoy/luminous-lit/components/lumi-icon';
-import '@ghchinoy/luminous-lit/components/lumi-badge';
-import '@ghchinoy/luminous-lit/components/lumi-icon-button';
-import '@ghchinoy/luminous-lit/components/lumi-text';
+import { lustrousBase, lustrousFocusRing, lustrousStateLayer, lustrousType } from '@ghchinoy/lustrous-lit/theme';
+import { renderIcon } from '@ghchinoy/lustrous-lit/components/lustrous-icon';
+import '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import '@ghchinoy/lustrous-lit/components/lustrous-icon-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-text';
 
 import type { ListedIssue } from './api';
 import {
@@ -45,9 +45,9 @@ export function buildTree(issues: ListedIssue[]): TreeNode[] {
 @customElement('beads-tree')
 export class BeadsTree extends LitElement {
   static override styles = [
-    lumiBase,
-    lumiFocusRing,
-    lumiStateLayer,
+    lustrousBase,
+    lustrousFocusRing,
+    lustrousStateLayer,
     css`
       :host {
         display: block;
@@ -59,14 +59,14 @@ export class BeadsTree extends LitElement {
         padding: 0;
       }
       ul.group {
-        padding-inline-start: var(--lumi-space-l);
-        border-inline-start: 1px dashed var(--lumi-sys-color-on-surface-low);
-        margin-inline-start: var(--lumi-space-m);
+        padding-inline-start: var(--lustrous-space-l);
+        border-inline-start: 1px dashed var(--lustrous-color-on-surface-low);
+        margin-inline-start: var(--lustrous-space-m);
       }
       .tree-node {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
         margin-block: 2px;
       }
       .toggle-spacer {
@@ -80,48 +80,48 @@ export class BeadsTree extends LitElement {
         align-items: center;
         flex: 1;
         min-width: 0;
-        gap: var(--lumi-space-m);
-        padding: var(--lumi-space-xs) var(--lumi-space-m);
-        border-radius: var(--lumi-radius-m);
+        gap: var(--lustrous-space-m);
+        padding: var(--lustrous-space-xs) var(--lustrous-space-m);
+        border-radius: var(--lustrous-radius-m);
         border: 1px solid transparent;
         border-inline-start: 3px solid var(--priority-color, transparent);
         background: transparent;
-        color: var(--lumi-sys-color-on-surface);
+        color: var(--lustrous-color-on-surface);
         font: inherit;
         cursor: pointer;
         text-align: start;
       }
       .row.selected {
-        background: var(--lumi-sys-color-primary-container);
-        color: var(--lumi-sys-color-on-primary-container);
-        border-color: var(--lumi-sys-color-primary);
+        background: var(--lustrous-color-primary-container);
+        color: var(--lustrous-color-on-primary-container);
+        border-color: var(--lustrous-color-primary);
       }
       .title {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
         min-width: 0;
         overflow: hidden;
       }
       .id {
-        ${lumiType('body-small-emphasized')}
-        font-family: var(--lumi-font-code);
+        ${lustrousType('body-small-emphasized')}
+        font-family: var(--lustrous-font-code);
         flex-shrink: 0;
       }
       .summary {
-        ${lumiType('body-medium')}
+        ${lustrousType('body-medium')}
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
       .badges {
         display: flex;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
         flex-shrink: 0;
         align-items: center;
       }
       .empty {
-        padding: var(--lumi-space-xl);
+        padding: var(--lustrous-space-xl);
         text-align: center;
       }
     `,
@@ -171,13 +171,13 @@ export class BeadsTree extends LitElement {
       <li role="treeitem" aria-expanded=${hasChildren ? String(isExpanded) : nothing} aria-selected=${String(isSelected)}>
         <div class="tree-node">
           ${hasChildren
-            ? html`<lumi-icon-button
+            ? html`<lustrous-icon-button
                 size="xs"
                 variant="on-surface-variant"
                 .expanded=${isExpanded}
                 aria-label=${isExpanded ? `Collapse ${issue.id}` : `Expand ${issue.id}`}
                 @click=${(e: Event) => this.toggleExpand(issue.id, e)}
-              ></lumi-icon-button>`
+              ></lustrous-icon-button>`
             : html`<span class="toggle-spacer"></span>`}
           <button
             type="button"
@@ -191,8 +191,8 @@ export class BeadsTree extends LitElement {
               <span class="summary">${issue.title}</span>
             </div>
             <div class="badges">
-              <lumi-badge tone=${statusTone(issue.status)}>${statusLabel(issue.status)}</lumi-badge>
-              <lumi-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lumi-badge>
+              <lustrous-badge tone=${statusTone(issue.status)}>${statusLabel(issue.status)}</lustrous-badge>
+              <lustrous-badge tone=${priorityTone(issue.priority)}>P${issue.priority}</lustrous-badge>
             </div>
           </button>
         </div>
@@ -208,7 +208,7 @@ export class BeadsTree extends LitElement {
   override render() {
     const roots = buildTree(this.issues);
     if (!roots.length) {
-      return html`<div class="empty"><lumi-text muted>No issues found.</lumi-text></div>`;
+      return html`<div class="empty"><lustrous-text muted>No issues found.</lustrous-text></div>`;
     }
     return html`
       <ul class="tree" role="tree" aria-label="Project issues">

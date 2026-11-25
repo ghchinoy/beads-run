@@ -1,15 +1,15 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import { lumiBase, lumiFocusRing, lumiType } from '@ghchinoy/luminous-lit/theme';
-import '@ghchinoy/luminous-lit/components/lumi-badge';
-import '@ghchinoy/luminous-lit/components/lumi-banner';
-import '@ghchinoy/luminous-lit/components/lumi-box';
-import '@ghchinoy/luminous-lit/components/lumi-button';
-import '@ghchinoy/luminous-lit/components/lumi-flex';
-import '@ghchinoy/luminous-lit/components/lumi-icon-button';
-import '@ghchinoy/luminous-lit/components/lumi-segmented-control';
-import type { LumiSegmentOption } from '@ghchinoy/luminous-lit/components/lumi-segmented-control';
-import '@ghchinoy/luminous-lit/components/lumi-text';
+import { lustrousBase, lustrousFocusRing, lustrousType } from '@ghchinoy/lustrous-lit/theme';
+import '@ghchinoy/lustrous-lit/components/lustrous-badge';
+import '@ghchinoy/lustrous-lit/components/lustrous-banner';
+import '@ghchinoy/lustrous-lit/components/lustrous-box';
+import '@ghchinoy/lustrous-lit/components/lustrous-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-flex';
+import '@ghchinoy/lustrous-lit/components/lustrous-icon-button';
+import '@ghchinoy/lustrous-lit/components/lustrous-segmented-control';
+import type { LustrousSegmentOption } from '@ghchinoy/lustrous-lit/components/lustrous-segmented-control';
+import '@ghchinoy/lustrous-lit/components/lustrous-text';
 
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from 'cytoscape';
 import elk from 'cytoscape-elk';
@@ -21,7 +21,7 @@ cytoscape.use(elk);
 
 type Direction = 'RIGHT' | 'DOWN';
 
-const DIRECTION_OPTIONS: LumiSegmentOption[] = [
+const DIRECTION_OPTIONS: LustrousSegmentOption[] = [
   { value: 'RIGHT', label: 'Left-right', icon: 'arrowForward' },
   { value: 'DOWN', label: 'Top-down', icon: 'arrowDownward' },
 ];
@@ -127,8 +127,8 @@ function topology(graph: IssueGraph): string {
 @customElement('beads-graph')
 export class BeadsGraph extends LitElement {
   static override styles = [
-    lumiBase,
-    lumiFocusRing,
+    lustrousBase,
+    lustrousFocusRing,
     css`
       :host {
         display: flex;
@@ -139,16 +139,16 @@ export class BeadsGraph extends LitElement {
       .toolbar {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
         flex-wrap: wrap;
-        margin-bottom: var(--lumi-space-s);
+        margin-bottom: var(--lustrous-space-s);
       }
       .legend {
         display: flex;
-        gap: var(--lumi-space-s);
+        gap: var(--lustrous-space-s);
         flex-wrap: wrap;
-        ${lumiType('caption')}
-        color: var(--lumi-text-muted);
+        ${lustrousType('caption')}
+        color: var(--lustrous-text-muted);
         margin-inline-start: auto;
       }
       .swatch {
@@ -171,34 +171,34 @@ export class BeadsGraph extends LitElement {
         position: relative;
         flex: 1;
         min-height: 0;
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-l);
-        background: var(--lumi-sys-color-surface-bright);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
+        background: var(--lustrous-color-surface-bright);
       }
       .replay-bar {
         display: flex;
         flex-direction: column;
-        gap: var(--lumi-space-xs);
-        background: var(--lumi-sys-color-surface-container);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
-        border-radius: var(--lumi-radius-l);
-        padding: var(--lumi-space-s) var(--lumi-space-m);
-        margin-bottom: var(--lumi-space-s);
+        gap: var(--lustrous-space-xs);
+        background: var(--lustrous-color-surface-container);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
+        padding: var(--lustrous-space-s) var(--lustrous-space-m);
+        margin-bottom: var(--lustrous-space-s);
       }
       .replay-bar.flattened {
         opacity: 0.55;
-        background: var(--lumi-sys-color-surface-dim);
+        background: var(--lustrous-color-surface-dim);
       }
       .replay-header {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-m);
+        gap: var(--lustrous-space-m);
         flex-wrap: wrap;
       }
       .replay-controls {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-xs);
+        gap: var(--lustrous-space-xs);
       }
       .slider-container {
         width: 100%;
@@ -208,7 +208,7 @@ export class BeadsGraph extends LitElement {
       input.scrubber {
         width: 100%;
         height: 6px;
-        accent-color: var(--lumi-sys-color-primary);
+        accent-color: var(--lustrous-color-primary);
         cursor: pointer;
       }
       input.scrubber:disabled {
@@ -217,31 +217,31 @@ export class BeadsGraph extends LitElement {
       .commit-info {
         display: flex;
         align-items: center;
-        gap: var(--lumi-space-s);
-        ${lumiType('caption')}
-        color: var(--lumi-text-muted);
+        gap: var(--lustrous-space-s);
+        ${lustrousType('caption')}
+        color: var(--lustrous-text-muted);
         flex-wrap: wrap;
         flex: 1;
       }
       .commit-step {
-        ${lumiType('body-small-emphasized')}
-        color: var(--lumi-sys-color-on-surface);
+        ${lustrousType('body-small-emphasized')}
+        color: var(--lustrous-color-on-surface);
         font-variant-numeric: tabular-nums;
       }
       .commit-msg {
-        font-family: var(--lumi-font-code);
-        color: var(--lumi-sys-color-primary);
-        background: var(--lumi-sys-color-surface-bright);
-        border: 1px solid var(--lumi-sys-color-on-surface-low);
+        font-family: var(--lustrous-font-code);
+        color: var(--lustrous-color-primary);
+        background: var(--lustrous-color-surface-bright);
+        border: 1px solid var(--lustrous-color-on-surface-low);
         padding: 2px 8px;
-        border-radius: var(--lumi-radius-s);
+        border-radius: var(--lustrous-radius-s);
         max-width: 480px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
       .message {
-        padding: var(--lumi-space-l);
+        padding: var(--lustrous-space-l);
       }
     `,
   ];
@@ -503,7 +503,7 @@ export class BeadsGraph extends LitElement {
     }
   }
 
-  private speedOptions(disabled: boolean): LumiSegmentOption[] {
+  private speedOptions(disabled: boolean): LustrousSegmentOption[] {
     return [
       { value: '800', label: '1x', disabled },
       { value: '400', label: '2x', disabled },
@@ -520,19 +520,19 @@ export class BeadsGraph extends LitElement {
 
     return html`
       <div class="toolbar">
-        <lumi-button size="s" variant="on-surface" icon="selectWindow2" @click=${() => this.cy?.fit(undefined, 24)}>
+        <lustrous-button size="s" variant="on-surface" icon="aspectRatio" @click=${() => this.cy?.fit(undefined, 24)}>
           Fit
-        </lumi-button>
-        <lumi-button size="s" variant="on-surface" icon="networkNode" @click=${() => this.runLayout()}>
+        </lustrous-button>
+        <lustrous-button size="s" variant="on-surface" icon="networkNode" @click=${() => this.runLayout()}>
           Re-layout
-        </lumi-button>
-        <lumi-segmented-control
+        </lustrous-button>
+        <lustrous-segmented-control
           size="s"
           label="Graph layout direction"
           .options=${DIRECTION_OPTIONS}
           .value=${this.direction}
-          @lumi-change=${this.onDirectionChange}
-        ></lumi-segmented-control>
+          @lustrous-change=${this.onDirectionChange}
+        ></lustrous-segmented-control>
         <div class="legend">
           ${Object.entries(STATUS_COLORS).map(
             ([s, c]) => html`<span><span class="swatch" style="background:${c}"></span>${statusLabel(s)}</span>`,
@@ -546,7 +546,7 @@ export class BeadsGraph extends LitElement {
       <div class="replay-bar ${isFlattened ? 'flattened' : ''}">
         <div class="replay-header">
           <div class="replay-controls">
-            <lumi-button
+            <lustrous-button
               size="s"
               variant=${this.isPlaying ? 'accent' : 'tonal'}
               icon=${this.isPlaying ? 'pause' : 'play'}
@@ -554,46 +554,46 @@ export class BeadsGraph extends LitElement {
               @click=${this.togglePlay}
             >
               ${this.isPlaying ? 'Pause' : 'Play'}
-            </lumi-button>
-            <lumi-icon-button
+            </lustrous-button>
+            <lustrous-icon-button
               size="s"
               variant="on-surface"
               icon="chevronLeft"
               aria-label="Previous commit"
               ?disabled=${replayDisabled || this.commitIndex <= 0}
               @click=${this.stepBackward}
-            ></lumi-icon-button>
-            <lumi-icon-button
+            ></lustrous-icon-button>
+            <lustrous-icon-button
               size="s"
               variant="on-surface"
               icon="chevronRight"
               aria-label="Next commit"
               ?disabled=${replayDisabled || (this.commitIndex >= totalCommits - 1 && this.commitIndex !== -1)}
               @click=${this.stepForward}
-            ></lumi-icon-button>
-            <lumi-segmented-control
+            ></lustrous-icon-button>
+            <lustrous-segmented-control
               size="s"
               label="Playback speed"
               .options=${this.speedOptions(replayDisabled)}
               .value=${String(this.playbackSpeed)}
-              @lumi-change=${this.onSpeedChange}
-            ></lumi-segmented-control>
-            <lumi-button
+              @lustrous-change=${this.onSpeedChange}
+            ></lustrous-segmented-control>
+            <lustrous-button
               size="s"
               variant=${this.commitIndex === -1 ? 'accent' : 'on-surface'}
               icon="undo"
               @click=${this.resetToLive}
             >
               Live
-            </lumi-button>
+            </lustrous-button>
           </div>
 
           <div class="commit-info">
             ${isFlattened
-              ? html`<lumi-badge tone="default" icon="lock">Flattened history · replay unavailable</lumi-badge>`
+              ? html`<lustrous-badge tone="default" icon="lock">Flattened history · replay unavailable</lustrous-badge>`
               : this.commitIndex === -1
                 ? html`
-                    <lumi-badge tone="positive" icon="activity">LIVE HEAD</lumi-badge>
+                    <lustrous-badge tone="positive" icon="activity">LIVE HEAD</lustrous-badge>
                     <span>${this.timeline ? `${this.timeline.total_commits} commits in project history` : ''}</span>
                   `
                 : html`
@@ -622,11 +622,11 @@ export class BeadsGraph extends LitElement {
       </div>
 
       ${this.error
-        ? html`<lumi-box margin-bottom="s">
-            <lumi-banner variant="error" heading="Graph error" description=${this.error}></lumi-banner>
-          </lumi-box>`
+        ? html`<lustrous-box margin-bottom="s">
+            <lustrous-banner variant="error" heading="Graph error" description=${this.error}></lustrous-banner>
+          </lustrous-box>`
         : nothing}
-      ${this.empty ? html`<div class="message"><lumi-text muted>No issues to graph.</lumi-text></div>` : nothing}
+      ${this.empty ? html`<div class="message"><lustrous-text muted>No issues to graph.</lustrous-text></div>` : nothing}
       <div id="cy"></div>
     `;
   }
