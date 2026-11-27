@@ -38,9 +38,15 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
 - **Shareable URLs**: the project, view, filter, and selected issue are kept
   in the query string, e.g. `/?project=my-proj&view=graph&issue=my-proj-abc`
   or `/?github=owner/repo`.
-- **Lazy, cached workspaces**: each federated project is cloned on first request
-  and pulled at most once per `PULL_INTERVAL`. `bd` calls for one project run one
-  at a time; different projects run in parallel.
+- **Lazy, cached workspaces & schema-drift recovery**: each federated project is
+  cloned on first request and checks the remote GCS `manifest` generation before
+  pulling (at most once per `PULL_INTERVAL`). `bd` calls for one project run one
+  at a time; different projects run in parallel. If an unmigrated remote triggers
+  a Dolt `local changes would be stomped by merge` error, the server recovers via
+  a clean staging re-clone and emits `X-Beads-Schema-Drift: true` so the UI shows
+  a dismissible migration banner.
+- **Auto-refresh cadences**: defaults to 1 minute (`60s`), with selectable
+  intervals (`5s`, `10s`, `30s`, `1m`, `2m`, `5m`, `10m`, or `Off`).
 - **Mostly read-only**: the only write is `POST /sync`, which runs `bd sync` for
   federated projects or forces a fresh `.beads/issues.jsonl` fetch for GitHub
   projects.
@@ -114,6 +120,7 @@ Application Default Credentials (`gcloud auth application-default login`).
 ```bash
 make build                                    # UI + Go binary
 BASE_GCS_URI=gs://my-bucket/beads make run    # http://localhost:8080
+BASE_GCS_URI=gs://my-bucket/beads make run PORT=8081  # custom port (or ./bin/beads-api -port 8081)
 make check                                    # gofmt, vet, golangci-lint, tests
 cd ui && npm run dev                          # UI hot reload, proxies /api to :8080
 ```
@@ -122,16 +129,67 @@ All UI fonts (`Google Sans Flex`, `Google Sans Code`) and icons are bundled
 hermetically via `@ghchinoy/lustrous-lit` (`ui/vendor/ghchinoy-lustrous-lit-0.2.0.tgz`)
 with no external CDN dependencies.
 
-## Deployment to Cloud Run
+## Deployment to Cloud Run (with Native IAP)
 
 Copy `.env.example` to `.env` (gitignored) and configure your project, bucket,
-and IAP group, or export the variables directly:
+and IAP principals, or export the variables directly:
 
 ```bash
 cp .env.example .env
-# Edit .env with your PROJECT_ID, BASE_GCS_URI, and IAP_GROUP
+# Edit .env with your PROJECT_ID, BASE_GCS_URI, IAP_MEMBERS, and optional CREATE_CALLER_SA
 ./scripts/deploy.sh
 ```
+
+What `scripts/deploy.sh` automates:
+
+- **Runtime service account:** creates `beads-run-api-sa@<PROJECT_ID>.iam.gserviceaccount.com`
+  and grants it `roles/storage.objectAdmin` on the GCS bucket (plus
+  `roles/secretmanager.secretAccessor` if `GITHUB_TOKEN_SECRET` is set).
+- **Optional caller service account:** set `CREATE_CALLER_SA="true"` to also create
+  `beads-run-api-caller@<PROJECT_ID>.iam.gserviceaccount.com` and grant it IAP access
+  for programmatic/agent callers.
+- **Cloud Run native IAP (`USE_IAP="true"`):** enables `iap.googleapis.com`, deploys
+  with `--no-allow-unauthenticated --iap`, grants `roles/run.invoker` to the IAP
+  service agent (`service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com`),
+  and binds `roles/iap.httpsResourceAccessor` for every comma-separated principal
+  in `IAP_MEMBERS` (supports `user:`, `serviceAccount:`, and `group:`; legacy
+  `IAP_GROUP` is also still supported).
+- **Fast re-deploys:** pass `SKIP_BUILD=true ./scripts/deploy.sh` to update Cloud
+  Run configuration or IAM/IAP bindings without rebuilding the container image.
+
+### Non-Organization Projects: Custom OAuth Client for Cloud Run IAP
+
+If your GCP project is **outside a Google Cloud Organization**, IAP cannot
+auto-provision an organization-managed OAuth client and browser requests will
+fail with `Empty Google Account OAuth client ID(s)/secret(s)` (`HTTP 502`) until
+you attach a custom OAuth 2.0 Web Client once:
+
+1. **Create an OAuth 2.0 Web Client** in **APIs & Services → Credentials**
+   (`+ Create Credentials → OAuth client ID → Web application`), download the
+   client JSON, and add this **Authorized redirect URI** on the client:
+   ```text
+   https://iap.googleapis.com/v1/oauth/clientIds/<YOUR_CLIENT_ID>:handleRedirect
+   ```
+2. **Allow your account on the OAuth Consent Screen:** in **Google Auth Platform →
+   Audience**, if the app is in **Testing** mode (default for External/personal
+   projects), add your email under **Test users**.
+3. **Attach the OAuth Client to the Cloud Run IAP resource:**
+   ```bash
+   cat <<'EOF' > /tmp/iap-settings.yaml
+   accessSettings:
+     oauthSettings:
+       clientId: '<YOUR_CLIENT_ID>.apps.googleusercontent.com'
+       clientSecret: '<YOUR_CLIENT_SECRET>'
+   EOF
+   gcloud iap settings set /tmp/iap-settings.yaml \
+     --resource-type=cloud-run \
+     --region=us-central1 \
+     --service=beads-run-api \
+     --project="<PROJECT_ID>"
+   rm -f /tmp/iap-settings.yaml
+   ```
+   Wait ~30–60 seconds for propagation, then open the Cloud Run URL in a browser
+   to verify it redirects (`HTTP 302`) to Google Sign-In.
 
 The `Dockerfile` pins Node, Go, Alpine, bd (`BD_VERSION`), and Dolt
 (`DOLT_VERSION`) as build arguments. bd is built with CGO and the
