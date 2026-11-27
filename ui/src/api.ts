@@ -315,6 +315,15 @@ function projectPath(projectId: string, suffix: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/${suffix}`;
 }
 
+export interface HealthResponse {
+  status: string;
+  version?: string;
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  return getJSON<HealthResponse>('/healthz');
+}
+
 export async function fetchProjectCatalog(): Promise<ProjectCatalogResponse> {
   const body = await getJSON<{
     projects?: string[] | null;

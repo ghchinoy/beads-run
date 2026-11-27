@@ -8,6 +8,9 @@ export default defineConfig({
   },
   server: {
     // `npm run dev` talks to a locally running Go API (`make run`).
-    proxy: { '/api': 'http://localhost:8080' },
+    proxy: {
+      '/api': 'http://localhost:8080',
+      '/healthz': 'http://localhost:8080',
+    },
   },
 });

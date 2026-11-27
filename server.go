@@ -38,7 +38,10 @@ type server struct {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(r.Context(), w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(r.Context(), w, http.StatusOK, map[string]string{
+			"status":  "ok",
+			"version": version,
+		})
 	})
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.handleListIssues(false))

@@ -49,6 +49,7 @@ import {
   type DispatchFilter,
 } from './dispatch-model';
 import {
+  fetchHealth,
   fetchIssue,
   fetchProjectCatalog,
   fetchProjectIssues,
@@ -137,6 +138,11 @@ export class BeadsExplorer extends LitElement {
       .brand-title {
         ${lustrousType('body-large-emphasized')}
       }
+      .brand-version {
+        ${lustrousType('body-small')}
+        font-family: var(--lustrous-font-code);
+        color: var(--lustrous-text-muted);
+      }
       .spacer {
         flex: 1;
       }
@@ -224,6 +230,7 @@ export class BeadsExplorer extends LitElement {
   @state() private notice = '';
   @state() private schemaDrift = false;
   @state() private schemaDriftDismissedFor = '';
+  @state() private appVersion = '';
   @state() private refreshCadence = 60_000;
   @state() private theme: LustrousThemePreference = readLustrousThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
@@ -255,6 +262,13 @@ export class BeadsExplorer extends LitElement {
   }
 
   private async init() {
+    void fetchHealth()
+      .then((h) => {
+        if (h.version) this.appVersion = h.version;
+      })
+      .catch(() => {
+        // Non-fatal: version badge is purely informational.
+      });
     try {
       const catalog = await fetchProjectCatalog();
       this.projects = catalog.projects;
@@ -727,6 +741,7 @@ export class BeadsExplorer extends LitElement {
             ${renderIcon('networkNode', 's')}
           </lustrous-box>
           <span class="brand-title">Beads Explorer</span>
+          ${this.appVersion ? html`<span class="brand-version">${this.appVersion}</span>` : nothing}
         </div>
 
         <lustrous-menu width="max-content" max-height="available" .items=${this.projectMenuItems()}>

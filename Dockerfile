@@ -19,6 +19,9 @@ RUN npm run build
 # Stage 2: Build the API server and the bd CLI.
 FROM golang:${GO_VERSION}-alpine AS go-builder
 ARG BD_VERSION
+ARG VERSION=dev
+ARG COMMIT=none
+ARG BUILD_DATE=unknown
 # bd's go.mod may require a newer patch toolchain than the base image.
 ENV GOTOOLCHAIN=auto
 # CGO is required for bd's embedded Dolt engine. The gms_pure_go tag uses Go's
@@ -30,7 +33,9 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
-RUN CGO_ENABLED=0 go build -trimpath -o beads-api .
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
+    -o beads-api .
 
 # Stage 3: Runtime image.
 FROM alpine:${ALPINE_VERSION}

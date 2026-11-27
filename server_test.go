@@ -107,7 +107,7 @@ func TestServerRoutes(t *testing.T) {
 		},
 		{
 			name: "healthz", method: "GET", path: "/healthz",
-			wantStatus: http.StatusOK, wantBody: `"ok"`,
+			wantStatus: http.StatusOK, wantBody: `"version":"` + version + `"`,
 		},
 		{
 			name: "timeline_normal", method: "GET", path: "/api/projects/proj/timeline",

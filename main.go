@@ -33,6 +33,13 @@ import (
 	"cloud.google.com/go/storage"
 )
 
+// Build metadata injected via -ldflags at build time (Makefile, Dockerfile, GoReleaser).
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
 // config is the service configuration, read from the environment.
 type config struct {
 	baseURI         string
@@ -102,7 +109,13 @@ func envDuration(name string, def time.Duration) (time.Duration, error) {
 
 func main() {
 	portFlag := flag.String("port", "", "listen port (overrides PORT environment variable)")
+	versionFlag := flag.Bool("version", false, "print version information and exit")
 	flag.Parse()
+
+	if *versionFlag {
+		fmt.Printf("beads-api %s (commit %s, built %s)\n", version, commit, date)
+		return
+	}
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -154,7 +167,7 @@ func run(ctx context.Context, portOverride string) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("server listening", "port", cfg.port, "base_gcs_uri", cfg.baseURI)
+		slog.Info("server listening", "port", cfg.port, "base_gcs_uri", cfg.baseURI, "version", version)
 		errCh <- httpServer.ListenAndServe()
 	}()
 

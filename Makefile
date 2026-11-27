@@ -1,3 +1,8 @@
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS  = -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
+
 .PHONY: all build build-ui build-go run test vet lint fmt fmt-check check diagram clean
 
 all: build
@@ -9,7 +14,7 @@ build-ui:
 
 build-go:
 	mkdir -p bin
-	go build -o bin/beads-api .
+	go build -ldflags "$(LDFLAGS)" -o bin/beads-api .
 
 run: build
 	$(if $(PORT),PORT=$(PORT) )./bin/beads-api
