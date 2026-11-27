@@ -21,6 +21,10 @@ var commitHashPattern = regexp.MustCompile(`^[a-z0-9]{32}$`)
 // openStatuses is the filter used by the default (non-"all") issue views.
 const openStatuses = "open,in_progress,blocked,deferred"
 
+// schemaDriftHeader is set on federated project responses when the remote
+// triggered a stomped-merge schema-drift re-clone.
+const schemaDriftHeader = "X-Beads-Schema-Drift"
+
 // server holds the dependencies shared by all HTTP handlers.
 type server struct {
 	catalog    *projectCatalog
@@ -133,6 +137,7 @@ func (s *server) bdHandler(args ...string) http.HandlerFunc {
 			writeBdFailure(r.Context(), w, projectID, err)
 			return
 		}
+		s.setWorkspaceHeaders(w, projectID)
 		writeRaw(r.Context(), w, http.StatusOK, out)
 	}
 }
@@ -172,6 +177,7 @@ func (s *server) handleShowIssue(w http.ResponseWriter, r *http.Request) {
 		writeBdFailure(r.Context(), w, projectID, err)
 		return
 	}
+	s.setWorkspaceHeaders(w, projectID)
 	writeRaw(r.Context(), w, http.StatusOK, out)
 }
 
@@ -208,6 +214,7 @@ func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		writeError(r.Context(), w, http.StatusBadGateway, "unexpected bd output")
 		return
 	}
+	s.setWorkspaceHeaders(w, projectID)
 	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
 }
 
@@ -383,6 +390,7 @@ func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		TotalCommits: len(commits),
 		Commits:      commits,
 	}
+	s.setWorkspaceHeaders(w, projectID)
 	writeJSON(r.Context(), w, http.StatusOK, timeline)
 }
 
@@ -503,6 +511,14 @@ func (s *server) resolveProject(w http.ResponseWriter, r *http.Request) (string,
 		return "", false
 	}
 	return projectID, true
+}
+
+// setWorkspaceHeaders attaches diagnostic headers describing the workspace's
+// sync posture without altering bd's JSON response envelope.
+func (s *server) setWorkspaceHeaders(w http.ResponseWriter, projectID string) {
+	if s.workspaces != nil && s.workspaces.HasSchemaDrift(projectID) {
+		w.Header().Set(schemaDriftHeader, "true")
+	}
 }
 
 // run executes bd with args in projectID's workspace.

@@ -21,6 +21,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -100,19 +101,25 @@ func envDuration(name string, def time.Duration) (time.Duration, error) {
 }
 
 func main() {
+	portFlag := flag.String("port", "", "listen port (overrides PORT environment variable)")
+	flag.Parse()
+
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if err := run(ctx, *portFlag); err != nil {
 		slog.Error("fatal error", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, portOverride string) error {
 	cfg, err := configFromEnv()
 	if err != nil {
 		return err
+	}
+	if portOverride != "" {
+		cfg.port = portOverride
 	}
 	loc, err := parseGCSURI(cfg.baseURI)
 	if err != nil {
@@ -128,10 +135,13 @@ func run(ctx context.Context) error {
 		}
 	}()
 
+	lister := &gcsProjectLister{client: client, loc: loc}
 	runner := execRunner{binary: "bd", timeout: cfg.bdTimeout}
+	workspaces := newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval)
+	workspaces.remoteRevision = lister.RemoteRevision
 	srv := &server{
-		catalog:    newProjectCatalog(&gcsProjectLister{client: client, loc: loc}, cfg.projectCacheTTL),
-		workspaces: newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval),
+		catalog:    newProjectCatalog(lister, cfg.projectCacheTTL),
+		workspaces: workspaces,
 		runner:     runner,
 		github:     newGitHubSource(cfg.githubRepos, cfg.githubToken, cfg.pullInterval),
 		uiDir:      cfg.uiDir,

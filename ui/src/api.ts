@@ -99,7 +99,7 @@ interface Envelope<T> {
   schema_version?: number;
 }
 
-async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
+async function getJSONWithResponse<T>(path: string, init?: RequestInit): Promise<{ data: T; response: Response }> {
   const response = await fetch(path, init);
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
@@ -111,7 +111,12 @@ async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(message);
   }
-  return response.json() as Promise<T>;
+  return { data: (await response.json()) as T, response };
+}
+
+async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
+  const { data } = await getJSONWithResponse<T>(path, init);
+  return data;
 }
 
 export interface ProjectCatalogResponse {
@@ -326,12 +331,25 @@ export async function fetchProjects(): Promise<string[]> {
   return catalog.projects;
 }
 
-export async function fetchIssues(projectId: string, all: boolean): Promise<ListedIssue[]> {
-  const env = await getJSON<Envelope<ListedIssue[] | null>>(
+export interface ProjectIssuesResult {
+  issues: ListedIssue[];
+  schemaDrift: boolean;
+}
+
+export async function fetchProjectIssues(projectId: string, all: boolean): Promise<ProjectIssuesResult> {
+  const { data: env, response } = await getJSONWithResponse<Envelope<ListedIssue[] | null>>(
     projectPath(projectId, all ? 'issues/all' : 'issues'),
     projectRequestInit(projectId),
   );
-  return env.data ?? [];
+  return {
+    issues: env.data ?? [],
+    schemaDrift: response.headers.get('X-Beads-Schema-Drift') === 'true',
+  };
+}
+
+export async function fetchIssues(projectId: string, all: boolean): Promise<ListedIssue[]> {
+  const { issues } = await fetchProjectIssues(projectId, all);
+  return issues;
 }
 
 export async function fetchIssue(projectId: string, issueId: string): Promise<IssueDetails | null> {

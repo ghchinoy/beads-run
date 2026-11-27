@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,12 @@ func (l gcsLocation) ProjectURI(projectID string) string {
 	return "gs://" + l.Bucket + "/" + l.Prefix + projectID
 }
 
+// ManifestObject returns the object path of the Dolt remote manifest for
+// projectID within l.Bucket.
+func (l gcsLocation) ManifestObject(projectID string) string {
+	return l.Prefix + projectID + "/manifest"
+}
+
 // gcsProjectLister lists the project "directories" directly under a GCS
 // location.
 type gcsProjectLister struct {
@@ -74,6 +81,18 @@ func (l *gcsProjectLister) ListProjects(ctx context.Context) ([]string, error) {
 			projects = append(projects, name)
 		}
 	}
+}
+
+// RemoteRevision returns a version token for projectID's Dolt remote based on
+// its GCS manifest object generation. Every Dolt push replaces the manifest
+// object, so the generation changes whenever new commits reach the bucket.
+func (l *gcsProjectLister) RemoteRevision(ctx context.Context, projectID string) (string, error) {
+	obj := l.loc.ManifestObject(projectID)
+	attrs, err := l.client.Bucket(l.loc.Bucket).Object(obj).Attrs(ctx)
+	if err != nil {
+		return "", fmt.Errorf("stat gs://%s/%s: %w", l.loc.Bucket, obj, err)
+	}
+	return strconv.FormatInt(attrs.Generation, 10), nil
 }
 
 // projectLister lists the federated projects that the service can serve.

@@ -12,7 +12,7 @@ build-go:
 	go build -o bin/beads-api .
 
 run: build
-	./bin/beads-api
+	$(if $(PORT),PORT=$(PORT) )./bin/beads-api
 
 test:
 	go test -race ./...

@@ -52,6 +52,21 @@ func TestGCSLocationProjectURI(t *testing.T) {
 	}
 }
 
+func TestGCSLocationManifestObject(t *testing.T) {
+	tests := []struct {
+		loc  gcsLocation
+		want string
+	}{
+		{loc: gcsLocation{Bucket: "b"}, want: "proj/manifest"},
+		{loc: gcsLocation{Bucket: "b", Prefix: "base/"}, want: "base/proj/manifest"},
+	}
+	for _, tc := range tests {
+		if got := tc.loc.ManifestObject("proj"); got != tc.want {
+			t.Errorf("%+v.ManifestObject(%q) = %q, want %q", tc.loc, "proj", got, tc.want)
+		}
+	}
+}
+
 func TestProjectCatalog_CachesWithinTTL(t *testing.T) {
 	lister := &fakeLister{projects: []string{"alpha", "beta"}}
 	now := time.Unix(0, 0)

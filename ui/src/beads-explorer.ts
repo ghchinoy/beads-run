@@ -50,8 +50,8 @@ import {
 } from './dispatch-model';
 import {
   fetchIssue,
-  fetchIssues,
   fetchProjectCatalog,
+  fetchProjectIssues,
   formatProjectLabel,
   getGitHubTokenEntry,
   hasGitHubToken,
@@ -93,7 +93,10 @@ const CADENCES = [
   { ms: 5_000, label: '5 seconds' },
   { ms: 10_000, label: '10 seconds' },
   { ms: 30_000, label: '30 seconds' },
-  { ms: 60_000, label: '60 seconds' },
+  { ms: 60_000, label: '1 minute' },
+  { ms: 120_000, label: '2 minutes' },
+  { ms: 300_000, label: '5 minutes' },
+  { ms: 600_000, label: '10 minutes' },
   { ms: 0, label: 'Off' },
 ];
 
@@ -219,7 +222,9 @@ export class BeadsExplorer extends LitElement {
   @state() private syncing = false;
   @state() private error = '';
   @state() private notice = '';
-  @state() private refreshCadence = 10_000;
+  @state() private schemaDrift = false;
+  @state() private schemaDriftDismissedFor = '';
+  @state() private refreshCadence = 60_000;
   @state() private theme: LustrousThemePreference = readLustrousThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
   @state() private githubDialogEditing = false;
@@ -396,7 +401,9 @@ export class BeadsExplorer extends LitElement {
     if (!this.projectId) return;
     if (!silent) this.loading = true;
     try {
-      this.issues = await fetchIssues(this.projectId, this.showAll);
+      const result = await fetchProjectIssues(this.projectId, this.showAll);
+      this.issues = result.issues;
+      this.schemaDrift = result.schemaDrift;
       if (isGitHubProjectId(this.projectId)) {
         this.rememberGitHubProject(this.projectId);
       }
@@ -442,6 +449,7 @@ export class BeadsExplorer extends LitElement {
     if (projectId === this.projectId) return;
     this.projectId = projectId;
     this.issues = [];
+    this.schemaDrift = false;
     this.selectedId = '';
     this.selected = null;
     this.boardFilter = { ...EMPTY_BOARD_FILTER };
@@ -807,6 +815,15 @@ export class BeadsExplorer extends LitElement {
               description=${this.notice}
               dismissible
               @lustrous-close-request=${() => (this.notice = '')}
+            ></lustrous-banner>`
+          : nothing}
+        ${this.schemaDrift && this.schemaDriftDismissedFor !== this.projectId
+          ? html`<lustrous-banner
+              variant="warning"
+              heading="Remote uses an older bd schema"
+              description="This project's GCS remote has not been migrated to the latest bd schema yet, so Beads Explorer is refreshing via clean re-clones. Run 'bd migrate --force && bd dolt push --no-adopt' from the project's owning checkout to upgrade it."
+              dismissible
+              @lustrous-close-request=${() => (this.schemaDriftDismissedFor = this.projectId)}
             ></lustrous-banner>`
           : nothing}
       </div>

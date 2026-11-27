@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -82,5 +83,154 @@ func TestWorkspaceManager_FailedCloneIsRetried(t *testing.T) {
 	}
 	if got := len(runner.callsTo("init")); got != 2 {
 		t.Errorf("Do(%q) retry init calls = %d, want 2", "proj", got)
+	}
+}
+
+func TestWorkspaceManager_SkipsPullWhenRevisionUnchanged(t *testing.T) {
+	root := t.TempDir()
+	runner := &fakeRunner{}
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	now := time.Unix(0, 0)
+	m.now = func() time.Time { return now }
+
+	rev := "1001"
+	m.remoteRevision = func(context.Context, string) (string, error) { return rev, nil }
+
+	do := func() {
+		t.Helper()
+		if err := m.Do(t.Context(), "proj", func(string) error { return nil }); err != nil {
+			t.Fatalf("Do(%q) error = %v", "proj", err)
+		}
+	}
+
+	do() // Cold clone captures rev=1001.
+	now = now.Add(time.Minute)
+	do() // Revision unchanged: pull should be skipped.
+	if got := len(runner.callsTo("dolt")); got != 0 {
+		t.Errorf("Do(%q) pulls with unchanged revision = %d, want 0", "proj", got)
+	}
+
+	rev = "1002"
+	now = now.Add(time.Minute)
+	do() // Revision changed: pull should run.
+	if got := len(runner.callsTo("dolt")); got != 1 {
+		t.Errorf("Do(%q) pulls after revision change = %d, want 1", "proj", got)
+	}
+
+	now = now.Add(time.Minute)
+	do() // Revision still 1002: pull skipped again.
+	if got := len(runner.callsTo("dolt")); got != 1 {
+		t.Errorf("Do(%q) pulls after steady revision = %d, want 1", "proj", got)
+	}
+}
+
+func TestWorkspaceManager_ReclonesOnStompedMerge(t *testing.T) {
+	root := t.TempDir()
+	stompedErr := &bdError{
+		Args:     []string{"dolt", "pull"},
+		ExitCode: 1,
+		Stderr:   "Error: merge origin/main: Error 1105: error: local changes would be stomped by merge:\n\tevents\n Please commit your changes before you merge.",
+		Err:      errors.New("exit status 1"),
+	}
+	runner := &fakeRunner{results: map[string]fakeResult{"dolt": {err: stompedErr}}}
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	now := time.Unix(0, 0)
+	m.now = func() time.Time { return now }
+
+	rev := "2001"
+	m.remoteRevision = func(context.Context, string) (string, error) { return rev, nil }
+
+	do := func() {
+		t.Helper()
+		if err := m.Do(t.Context(), "proj", func(dir string) error {
+			if _, err := os.Stat(filepath.Join(dir, ".beads")); err != nil {
+				t.Errorf("workspace .beads missing: %v", err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("Do(%q) error = %v", "proj", err)
+		}
+	}
+
+	do() // Cold clone at rev=2001.
+	rev = "2002"
+	now = now.Add(time.Minute)
+	do() // Pull hits stomped-merge error -> triggers clean staging re-clone.
+
+	if got := len(runner.callsTo("dolt")); got != 1 {
+		t.Errorf("Do(%q) pull calls = %d, want 1", "proj", got)
+	}
+	if got := len(runner.callsTo("init")); got != 2 {
+		t.Errorf("Do(%q) init calls after stomped reclone = %d, want 2", "proj", got)
+	}
+	if !m.HasSchemaDrift("proj") {
+		t.Errorf("HasSchemaDrift(%q) = false, want true after stomped reclone", "proj")
+	}
+	if _, err := os.Stat(filepath.Join(root, "proj.reclone")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("staging dir proj.reclone still exists: %v", err)
+	}
+
+	now = now.Add(time.Minute)
+	do() // Revision still 2002: no further pull or re-clone.
+	if got := len(runner.callsTo("dolt")); got != 1 {
+		t.Errorf("Do(%q) pull calls after recovery = %d, want 1", "proj", got)
+	}
+	if got := len(runner.callsTo("init")); got != 2 {
+		t.Errorf("Do(%q) init calls after recovery = %d, want 2", "proj", got)
+	}
+	if !m.HasSchemaDrift("proj") {
+		t.Errorf("HasSchemaDrift(%q) = false while revision unchanged, want true", "proj")
+	}
+
+	// Once the remote is migrated and a normal pull succeeds, schemaDrift clears.
+	delete(runner.results, "dolt")
+	rev = "2003"
+	now = now.Add(time.Minute)
+	do()
+	if m.HasSchemaDrift("proj") {
+		t.Errorf("HasSchemaDrift(%q) = true after clean pull, want false", "proj")
+	}
+}
+
+func TestWorkspaceManager_FailedReclonePreservesCache(t *testing.T) {
+	root := t.TempDir()
+	stompedErr := &bdError{
+		Args:     []string{"dolt", "pull"},
+		ExitCode: 1,
+		Stderr:   "Error 1105: error: local changes would be stomped by merge:\n\tevents",
+		Err:      errors.New("exit status 1"),
+	}
+	runner := &fakeRunner{}
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	now := time.Unix(0, 0)
+	m.now = func() time.Time { return now }
+
+	if err := m.Do(t.Context(), "proj", func(string) error { return nil }); err != nil {
+		t.Fatalf("initial Do(%q) error = %v", "proj", err)
+	}
+	marker := filepath.Join(root, "proj", ".beads", "marker")
+	if err := os.WriteFile(marker, []byte("cached"), 0o644); err != nil {
+		t.Fatalf("writing marker: %v", err)
+	}
+
+	runner.results = map[string]fakeResult{
+		"dolt": {err: stompedErr},
+		"init": {err: errors.New("gcs temporarily unavailable")},
+	}
+	now = now.Add(time.Minute)
+	if err := m.Do(t.Context(), "proj", func(dir string) error {
+		got, err := os.ReadFile(filepath.Join(dir, ".beads", "marker"))
+		if err != nil {
+			t.Fatalf("reading preserved cache marker: %v", err)
+		}
+		if string(got) != "cached" {
+			t.Errorf("marker = %q, want %q", got, "cached")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("Do(%q) with failed reclone error = %v, want nil", "proj", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "proj.reclone")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("failed staging dir proj.reclone not cleaned up: %v", err)
 	}
 }
