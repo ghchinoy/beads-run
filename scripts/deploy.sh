@@ -9,7 +9,10 @@
 #   REGION               Google Cloud Region (default: 'us-central1')
 #   BASE_GCS_URI         GCS Bucket for beads federation (required; reads from .env or env)
 #   USE_IAP              "true" or "false" to enable Identity-Aware Proxy (default: "true")
-#   IAP_GROUP            Google Group email to grant IAP access to (required when USE_IAP=true)
+#   IAP_MEMBERS          Comma-separated IAM principals for IAP access, e.g.
+#                        "user:you@example.com,serviceAccount:sa@proj.iam.gserviceaccount.com"
+#   IAP_GROUP            Legacy shorthand for a single Google Group (mapped to group:<email>)
+#   CREATE_CALLER_SA     "true" or "false" to create a dedicated caller SA and grant it IAP access
 #   MAX_INSTANCES        Maximum Cloud Run instances (default: 10)
 #   GITHUB_REPOS         Optional comma-separated watched GitHub repos (e.g. owner/repo)
 #   GITHUB_TOKEN_SECRET  Optional Secret Manager secret name mounted as GITHUB_TOKEN
@@ -35,6 +38,8 @@ fi
 export USE_IAP="${USE_IAP:-true}"
 REGION="${REGION:-us-central1}"
 MAX_INSTANCES="${MAX_INSTANCES:-10}"
+CREATE_CALLER_SA="${CREATE_CALLER_SA:-false}"
+SKIP_BUILD="${SKIP_BUILD:-false}"
 
 missing_vars=()
 if [ -z "${PROJECT_ID:-}" ]; then
@@ -43,8 +48,8 @@ fi
 if [ -z "${BASE_GCS_URI:-}" ]; then
     missing_vars+=("BASE_GCS_URI (e.g. gs://my-beads-bucket)")
 fi
-if [ "${USE_IAP}" = "true" ] && [ -z "${IAP_GROUP:-}" ]; then
-    missing_vars+=("IAP_GROUP (e.g. my-team@example.com, or set USE_IAP=false)")
+if [ "${USE_IAP}" = "true" ] && [ -z "${IAP_MEMBERS:-}" ] && [ -z "${IAP_GROUP:-}" ] && [ "${CREATE_CALLER_SA}" != "true" ]; then
+    missing_vars+=("IAP_MEMBERS (e.g. user:you@example.com) or IAP_GROUP or CREATE_CALLER_SA=true (or set USE_IAP=false)")
 fi
 
 if [ "${#missing_vars[@]}" -gt 0 ]; then
@@ -67,33 +72,72 @@ fi
 SERVICE_NAME="beads-run-api"
 APP_IMAGE="gcr.io/${PROJECT_ID}/beads-run:latest"
 SERVICE_ACCOUNT="${SERVICE_NAME}-sa@${PROJECT_ID}.iam.gserviceaccount.com"
+CALLER_SA_NAME="${SERVICE_NAME}-caller"
+CALLER_SERVICE_ACCOUNT="${CALLER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+
+ensure_service_account() {
+    local sa_name="$1"
+    local sa_email="$2"
+    local display_name="$3"
+    if ! gcloud iam service-accounts describe "${sa_email}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
+        echo "Creating Service Account: ${sa_email}"
+        gcloud iam service-accounts create "${sa_name}" \
+            --display-name="${display_name}" \
+            --project="${PROJECT_ID}"
+
+        echo "Waiting for Service Account propagation..."
+        for _ in {1..12}; do
+            if gcloud iam service-accounts describe "${sa_email}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
+                echo "Service account is ready."
+                break
+            fi
+            echo "Waiting 5s..."
+            sleep 5
+        done
+    fi
+}
+
+# Assemble normalized list of IAP IAM members.
+IAP_MEMBER_LIST=()
+if [ -n "${IAP_MEMBERS:-}" ]; then
+    IFS=',' read -r -a raw_members <<< "${IAP_MEMBERS}"
+    for m in "${raw_members[@]}"; do
+        m="$(echo "${m}" | xargs)"
+        if [ -n "${m}" ]; then
+            IAP_MEMBER_LIST+=("${m}")
+        fi
+    done
+fi
+if [ -n "${IAP_GROUP:-}" ]; then
+    IAP_MEMBER_LIST+=("group:${IAP_GROUP}")
+fi
+if [ "${CREATE_CALLER_SA}" = "true" ]; then
+    IAP_MEMBER_LIST+=("serviceAccount:${CALLER_SERVICE_ACCOUNT}")
+fi
 
 echo "====================================================="
 echo " Deploying ${SERVICE_NAME} to Cloud Run in ${REGION}"
 echo " Project: ${PROJECT_ID}"
 echo " Remote Base: ${BASE_GCS_URI}"
 echo " Use IAP: ${USE_IAP}"
+if [ "${USE_IAP}" = "true" ]; then
+    echo " IAP Members: ${IAP_MEMBER_LIST[*]}"
+fi
 echo "====================================================="
 
-echo "1. Building Application Image..."
-gcloud builds submit --project "${PROJECT_ID}" --tag "${APP_IMAGE}" .
+if [ "${SKIP_BUILD}" = "true" ]; then
+    echo "1. Skipping image build (SKIP_BUILD=true); using ${APP_IMAGE}..."
+else
+    echo "1. Building Application Image..."
+    gcloud builds submit --project "${PROJECT_ID}" --tag "${APP_IMAGE}" .
+fi
 
-echo "2. Checking Service Account..."
-if ! gcloud iam service-accounts describe "${SERVICE_ACCOUNT}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
-    echo "Creating Service Account: ${SERVICE_ACCOUNT}"
-    gcloud iam service-accounts create "${SERVICE_NAME}-sa" \
-        --display-name="Beads Run Service Account" \
-        --project="${PROJECT_ID}"
-    
-    echo "Waiting for Service Account propagation..."
-    for i in {1..12}; do
-        if gcloud iam service-accounts describe "${SERVICE_ACCOUNT}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
-            echo "Service account is ready."
-            break
-        fi
-        echo "Waiting 5s..."
-        sleep 5
-    done
+echo "2. Checking Runtime Service Account..."
+ensure_service_account "${SERVICE_NAME}-sa" "${SERVICE_ACCOUNT}" "Beads Run Service Account"
+
+if [ "${CREATE_CALLER_SA}" = "true" ]; then
+    echo "Checking Caller Service Account..."
+    ensure_service_account "${CALLER_SA_NAME}" "${CALLER_SERVICE_ACCOUNT}" "Beads Run Caller Service Account"
 fi
 
 echo "Granting bucket roles..."
@@ -105,16 +149,24 @@ gcloud storage buckets add-iam-policy-binding "${BUCKET_URI}" \
 
 echo "Granting Service Account User role (to self for OIDC)..."
 gcloud iam service-accounts add-iam-policy-binding "${SERVICE_ACCOUNT}" \
+    --project="${PROJECT_ID}" \
     --member="serviceAccount:${SERVICE_ACCOUNT}" \
     --role="roles/iam.serviceAccountUser" \
     --condition=None --quiet >/dev/null
 
+IAP_FLAGS=()
+RUN_DEPLOY_CMD=(gcloud run deploy)
 if [ "${USE_IAP}" = "true" ]; then
-    echo "Using IAP for service..."
-    IAP_FLAGS="--no-allow-unauthenticated"
+    echo "Enabling Cloud Run native IAP..."
+    gcloud services enable iap.googleapis.com --project="${PROJECT_ID}" --quiet
+    gcloud beta services identity create --service=iap.googleapis.com --project="${PROJECT_ID}" --quiet >/dev/null 2>&1 || true
+    IAP_FLAGS=(--no-allow-unauthenticated --iap)
+    if ! gcloud run deploy --help 2>&1 | grep -q -- '--iap'; then
+        RUN_DEPLOY_CMD=(gcloud beta run deploy)
+    fi
 else
     echo "Deploying public service..."
-    IAP_FLAGS="--allow-unauthenticated"
+    IAP_FLAGS=(--allow-unauthenticated)
 fi
 
 # Use custom delimiter '^@^' so commas inside GITHUB_REPOS are preserved.
@@ -135,33 +187,48 @@ if [ -n "${GITHUB_TOKEN_SECRET:-}" ]; then
 fi
 
 echo "3. Deploying to Cloud Run..."
-gcloud run deploy "${SERVICE_NAME}" \
+"${RUN_DEPLOY_CMD[@]}" "${SERVICE_NAME}" \
     --image="${APP_IMAGE}" \
     --region="${REGION}" \
     --project="${PROJECT_ID}" \
     --service-account="${SERVICE_ACCOUNT}" \
-    ${IAP_FLAGS} \
+    "${IAP_FLAGS[@]}" \
     --port=8080 \
     --memory="1Gi" \
     --cpu="1" \
     --max-instances="${MAX_INSTANCES}" \
     --set-env-vars="${ENV_VARS}" \
-    "${SECRET_FLAGS[@]}" \
+    ${SECRET_FLAGS[@]+"${SECRET_FLAGS[@]}"} \
     --quiet
 
-NEW_SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} --project ${PROJECT_ID} --region ${REGION} --format='value(status.url)')
+NEW_SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" --project "${PROJECT_ID}" --region "${REGION}" --format='value(status.url)')
 
 if [ "${USE_IAP}" = "true" ]; then
-    echo "🔐 Configuring IAP Access for ${IAP_GROUP}..."
-    gcloud iap web add-iam-policy-binding \
-        --member="group:${IAP_GROUP}" \
-        --role="roles/iap.httpsResourceAccessor" \
-        --resource-type="cloud-run" \
+    PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')
+    IAP_SA="service-${PROJECT_NUMBER}@gcp-sa-iap.iam.gserviceaccount.com"
+    echo "Granting Cloud Run Invoker to IAP Service Agent (${IAP_SA})..."
+    gcloud run services add-iam-policy-binding "${SERVICE_NAME}" \
         --region="${REGION}" \
-        --service="${SERVICE_NAME}" \
         --project="${PROJECT_ID}" \
-        --condition=None \
-        --quiet
+        --member="serviceAccount:${IAP_SA}" \
+        --role="roles/run.invoker" \
+        --quiet >/dev/null
+
+    for member in "${IAP_MEMBER_LIST[@]}"; do
+        echo "Configuring IAP Access for ${member}..."
+        gcloud iap web add-iam-policy-binding \
+            --member="${member}" \
+            --role="roles/iap.httpsResourceAccessor" \
+            --resource-type="cloud-run" \
+            --region="${REGION}" \
+            --service="${SERVICE_NAME}" \
+            --project="${PROJECT_ID}" \
+            --condition=None \
+            --quiet >/dev/null
+    done
 fi
 
 echo "Deployment completed successfully! Your app is live at: ${NEW_SERVICE_URL}"
+if [ "${CREATE_CALLER_SA}" = "true" ]; then
+    echo "Caller Service Account: ${CALLER_SERVICE_ACCOUNT}"
+fi
