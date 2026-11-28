@@ -153,6 +153,7 @@ func run(ctx context.Context, portOverride string) error {
 	workspaces := newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval)
 	workspaces.remoteRevision = lister.RemoteRevision
 	srv := &server{
+		baseGCSURI: cfg.baseURI,
 		catalog:    newProjectCatalog(lister, cfg.projectCacheTTL),
 		workspaces: workspaces,
 		runner:     runner,

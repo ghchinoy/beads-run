@@ -49,10 +49,10 @@ import {
   type DispatchFilter,
 } from './dispatch-model';
 import {
-  fetchHealth,
   fetchIssue,
   fetchProjectCatalog,
   fetchProjectIssues,
+  fetchServiceInfo,
   formatProjectLabel,
   getGitHubTokenEntry,
   hasGitHubToken,
@@ -62,6 +62,7 @@ import {
   syncProject,
   type IssueDetails,
   type ListedIssue,
+  type ServiceInfo,
 } from './api';
 import { IssueSelectEvent } from './presentation';
 
@@ -198,6 +199,24 @@ export class BeadsExplorer extends LitElement {
         color: var(--lustrous-text-muted);
         text-align: center;
       }
+      .onboarding-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--lustrous-space-s);
+        max-width: 640px;
+        padding: var(--lustrous-space-m);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
+        background: var(--lustrous-color-background);
+      }
+      .onboarding-cmd {
+        font-family: var(--lustrous-font-code);
+        font-size: 0.85em;
+        word-break: break-all;
+        user-select: all;
+        color: var(--lustrous-color-on-surface);
+      }
       .skeleton-stack {
         display: flex;
         flex-direction: column;
@@ -231,6 +250,8 @@ export class BeadsExplorer extends LitElement {
   @state() private schemaDrift = false;
   @state() private schemaDriftDismissedFor = '';
   @state() private appVersion = '';
+  @state() private serviceInfo: ServiceInfo | null = null;
+  @state() private copiedOnboarding = false;
   @state() private refreshCadence = 60_000;
   @state() private theme: LustrousThemePreference = readLustrousThemePreference(THEME_STORAGE_KEY);
   @state() private githubDialogOpen = false;
@@ -262,12 +283,13 @@ export class BeadsExplorer extends LitElement {
   }
 
   private async init() {
-    void fetchHealth()
-      .then((h) => {
-        if (h.version) this.appVersion = h.version;
+    void fetchServiceInfo()
+      .then((info) => {
+        this.serviceInfo = info;
+        if (info.version) this.appVersion = info.version;
       })
       .catch(() => {
-        // Non-fatal: version badge is purely informational.
+        // Non-fatal: discovery metadata and version badge are optional.
       });
     try {
       const catalog = await fetchProjectCatalog();
@@ -639,6 +661,18 @@ export class BeadsExplorer extends LitElement {
     return [{ type: 'header', label: 'Appearance' }, item('light', 'Light'), item('dark', 'Dark'), item('system', 'System')];
   }
 
+  private async copyOnboardingCommand(cmd: string) {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      this.copiedOnboarding = true;
+      window.setTimeout(() => {
+        this.copiedOnboarding = false;
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable; command text remains selectable.
+    }
+  }
+
   private renderSkeleton() {
     return html`
       <div class="skeleton-stack" aria-busy="true" aria-label="Loading">
@@ -668,15 +702,58 @@ export class BeadsExplorer extends LitElement {
     }
     if (!this.issues.length && this.error && isGitHubProjectId(this.projectId)) {
       const isRecent = this.recentGithubProjects.includes(this.projectId);
+      const repoName = githubRepoShortName(this.projectId);
+      const federatedMatch = repoName
+        ? this.projects.find((p) => p.toLowerCase() === repoName.toLowerCase())
+        : undefined;
+      const onboardingCmd =
+        repoName && this.serviceInfo?.onboarding_command
+          ? this.serviceInfo.onboarding_command.replaceAll('<project_id>', repoName)
+          : '';
       return html`<div class="empty">
-        ${renderIcon('lock', 'xl')}
+        ${renderIcon(federatedMatch ? 'database' : 'lock', 'xl')}
         <lustrous-text variant="body-large">
           Unable to read <code>.beads/issues.jsonl</code> from <strong>${formatProjectLabel(this.projectId)}</strong>.
         </lustrous-text>
-        <lustrous-text variant="body-small" muted>
-          If this is a private repository (or your session token expired), configure a Personal Access Token with
-          <code>Contents: Read-only</code> access.
-        </lustrous-text>
+        ${federatedMatch
+          ? html`
+              <lustrous-text variant="body-small" muted>
+                A federated GCS project named <strong>${federatedMatch}</strong> is already available in this Beads Run instance.
+              </lustrous-text>
+              <lustrous-button
+                variant="tonal"
+                size="s"
+                icon="database"
+                @click=${() => this.selectProject(federatedMatch)}
+              >
+                Open federated project ${federatedMatch} instead
+              </lustrous-button>
+            `
+          : html`
+              <lustrous-text variant="body-small" muted>
+                This usually means the repository is private (needs a Personal Access Token with
+                <code>Contents: Read-only</code> access) or uses Dolt-only <code>.beads/</code> without a committed
+                <code>.beads/issues.jsonl</code> export.
+              </lustrous-text>
+            `}
+        ${!federatedMatch && onboardingCmd
+          ? html`
+              <div class="onboarding-card">
+                <lustrous-text variant="body-small" muted>
+                  To federate a Dolt-only repository to this Beads Run bucket, run from its checkout:
+                </lustrous-text>
+                <code class="onboarding-cmd">${onboardingCmd}</code>
+                <lustrous-button
+                  variant="on-surface"
+                  size="s"
+                  icon="copy"
+                  @click=${() => this.copyOnboardingCommand(onboardingCmd)}
+                >
+                  ${this.copiedOnboarding ? 'Copied' : 'Copy onboarding command'}
+                </lustrous-button>
+              </div>
+            `
+          : nothing}
         <lustrous-flex gap="s" wrap="wrap" justify="center">
           <lustrous-button variant="tonal" size="s" icon="lock" @click=${() => this.openGitHubDialog(this.projectId)}>
             ${hasGitHubToken(this.projectId) ? 'Update Token…' : 'Set Personal Access Token…'}
@@ -967,6 +1044,12 @@ function saveRecentGitHubProjects(ids: string[]) {
   } catch {
     // Ignore storage quota or privacy-mode errors.
   }
+}
+
+function githubRepoShortName(projectId: string): string {
+  if (!isGitHubProjectId(projectId)) return '';
+  const parts = projectId.slice(3).split(':');
+  return parts.length >= 2 ? parts[1] : '';
 }
 
 function errorMessage(e: unknown): string {

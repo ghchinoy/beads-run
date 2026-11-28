@@ -110,6 +110,10 @@ func TestServerRoutes(t *testing.T) {
 			wantStatus: http.StatusOK, wantBody: `"version":"` + version + `"`,
 		},
 		{
+			name: "api_info", method: "GET", path: "/api/info",
+			wantStatus: http.StatusOK, wantBody: `"service":"beads-run"`,
+		},
+		{
 			name: "timeline_normal", method: "GET", path: "/api/projects/proj/timeline",
 			results: map[string]fakeResult{
 				"SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;": {

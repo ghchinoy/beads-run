@@ -27,11 +27,51 @@ const schemaDriftHeader = "X-Beads-Schema-Drift"
 
 // server holds the dependencies shared by all HTTP handlers.
 type server struct {
+	baseGCSURI string
 	catalog    *projectCatalog
 	workspaces *workspaceManager
 	runner     bdRunner
 	github     *githubSource
 	uiDir      string
+}
+
+type serviceCapabilities struct {
+	GCSFederated   bool `json:"gcs_federated"`
+	GitHubJSONL    bool `json:"github_jsonl"`
+	DoltTimeTravel bool `json:"dolt_time_travel"`
+	MCPHTTP        bool `json:"mcp_http"`
+}
+
+type serviceInfo struct {
+	Service                 string              `json:"service"`
+	Version                 string              `json:"version"`
+	BaseGCSURI              string              `json:"base_gcs_uri"`
+	FederatedRemoteTemplate string              `json:"federated_remote_template"`
+	OnboardingCommand       string              `json:"onboarding_command"`
+	Capabilities            serviceCapabilities `json:"capabilities"`
+}
+
+func (s *server) serviceInfoPayload() serviceInfo {
+	base := strings.TrimRight(s.baseGCSURI, "/")
+	tmpl := ""
+	cmd := ""
+	if base != "" {
+		tmpl = base + "/<project_id>"
+		cmd = fmt.Sprintf("bd dolt remote add origin %s/<project_id> && bd dolt push --no-adopt", base)
+	}
+	return serviceInfo{
+		Service:                 "beads-run",
+		Version:                 version,
+		BaseGCSURI:              base,
+		FederatedRemoteTemplate: tmpl,
+		OnboardingCommand:       cmd,
+		Capabilities: serviceCapabilities{
+			GCSFederated:   base != "",
+			GitHubJSONL:    true,
+			DoltTimeTravel: base != "",
+			MCPHTTP:        true,
+		},
+	}
 }
 
 // routes returns the service's HTTP handler.
@@ -43,6 +83,7 @@ func (s *server) routes() http.Handler {
 			"version": version,
 		})
 	})
+	mux.HandleFunc("GET /api/info", s.handleInfo)
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.handleListIssues(false))
 	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", s.handleListIssues(true))
@@ -52,8 +93,16 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project_id}/graph", s.handleGraph)
 	mux.HandleFunc("GET /api/projects/{project_id}/timeline", s.handleTimeline)
 	mux.HandleFunc("POST /api/projects/{project_id}/sync", s.handleSync)
+	mcpH := s.mcpHandler()
+	mux.Handle("POST /mcp", mcpH)
+	mux.Handle("GET /mcp", mcpH)
+	mux.Handle("DELETE /mcp", mcpH)
 	mux.Handle("GET /", http.FileServer(http.Dir(s.uiDir)))
 	return withSecurityHeaders(mux)
+}
+
+func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(r.Context(), w, http.StatusOK, s.serviceInfoPayload())
 }
 
 func withSecurityHeaders(next http.Handler) http.Handler {

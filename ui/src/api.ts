@@ -315,6 +315,26 @@ function projectPath(projectId: string, suffix: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/${suffix}`;
 }
 
+export interface ServiceCapabilities {
+  gcs_federated: boolean;
+  github_jsonl: boolean;
+  dolt_time_travel: boolean;
+  mcp_http: boolean;
+}
+
+export interface ServiceInfo {
+  service: string;
+  version: string;
+  base_gcs_uri: string;
+  federated_remote_template: string;
+  onboarding_command: string;
+  capabilities: ServiceCapabilities;
+}
+
+export async function fetchServiceInfo(): Promise<ServiceInfo> {
+  return getJSON<ServiceInfo>('/api/info');
+}
+
 export interface HealthResponse {
   status: string;
   version?: string;
