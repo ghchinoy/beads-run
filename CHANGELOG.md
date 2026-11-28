@@ -1,0 +1,56 @@
+# Changelog
+
+## 0.1.0 (2026-11-28)
+
+
+### Features
+
+* add details loading spinner and refresh cadence settings ([176461c](https://github.com/ghchinoy/beads-run/commit/176461c1dff30780c18be21042c5b3623d9278e9))
+* add GET /projects endpoint to dynamically list GCS directories ([a472428](https://github.com/ghchinoy/beads-run/commit/a472428ecffbee3a282c7a61a5499a5738ca959f))
+* add GitHub .beads/issues.jsonl ingestion and watched repos ([9c5e8fa](https://github.com/ghchinoy/beads-run/commit/9c5e8fa3397f61d7417e304a25022d96140a189b))
+* add issue type icons to tree items and create a custom bead favicon ([4fd3edd](https://github.com/ghchinoy/beads-run/commit/4fd3eddb42f82363b55ed2ad2a13b98052ece625))
+* add show-all toggle and fix selection error ([1fd1054](https://github.com/ghchinoy/beads-run/commit/1fd105492ee66962d6b857d7cf6cbd55657cfc20))
+* **api,ui:** use brief list payloads and add Dispatch view (beads-run-brf, beads-run-viz.8) ([8d50c5b](https://github.com/ghchinoy/beads-run/commit/8d50c5b720ed7d8add74943b8fd7257dfcfce95f))
+* build Lit+Shoelace UI explorer ([5e4e22a](https://github.com/ghchinoy/beads-run/commit/5e4e22a3714da64ac712ac071270278d30d62bbd))
+* **companion:** add GET /api/info, Streamable HTTP /mcp, and /?github= 404 fallback UX ([d9f0421](https://github.com/ghchinoy/beads-run/commit/d9f04214fd240568f19abba1928571bca37fbc19))
+* **deploy:** support IAP_MEMBERS, native Cloud Run --iap, and caller SA ([36cb2b0](https://github.com/ghchinoy/beads-run/commit/36cb2b00ea0978bbf6c1a291601fa3d8913e0286))
+* **github:** add secure private repo support with scoped tokens and isolated cache ([394af5d](https://github.com/ghchinoy/beads-run/commit/394af5d8330cf57db121aec4b540c088d6ddea5a))
+* **graph:** add historical replay with timeline playback and flattened check ([e2d26f6](https://github.com/ghchinoy/beads-run/commit/e2d26f6e20eee1e2946d97ff86a80c0b5544f750))
+* implement dynamic path-based access to beads remotes ([5773ca6](https://github.com/ghchinoy/beads-run/commit/5773ca67c4ad2fac5785bbe35671b360ab411844))
+* implement split panel layout, rich metadata grid, and polished empty states ([d621c8b](https://github.com/ghchinoy/beads-run/commit/d621c8b224cac9799b0f65afdf854510d680cad7))
+* recover from remote schema drift, add port flag and 60s refresh cadences ([e98b25f](https://github.com/ghchinoy/beads-run/commit/e98b25fce9b0c9c443e568387072d7e460d674d0))
+* **release:** add app versioning, UI version badge, release-please, and GoReleaser ([a1ffe56](https://github.com/ghchinoy/beads-run/commit/a1ffe56bfe0583af1ca210c551634c4781511c35))
+* replace project ID input with a dynamic picklist ([7301c82](https://github.com/ghchinoy/beads-run/commit/7301c82e02f377264ef729dcf101bb3bd93f385d))
+* **ui,docs:** upgrade @ghchinoy/luminous-lit to v0.23.0 and enable max-content menus (beads-run-5ou) ([aef781f](https://github.com/ghchinoy/beads-run/commit/aef781f4de8ca66afa85e040e65f9b220c9998b8))
+* **ui,docs:** upgrade luminous-lit to v0.17.3 and update documentation ([ec50753](https://github.com/ghchinoy/beads-run/commit/ec5075312bdf264342a0b3e4f433e78b5a7cbdc4))
+* **ui:** add graph, board, and timeline views ([11eba61](https://github.com/ghchinoy/beads-run/commit/11eba61162f0f3d658230952258acc34ddf13e5f))
+* **ui:** add per-repo GitHub token management, recent repo cleanup, and AGENTS.md docs ([ce4635e](https://github.com/ghchinoy/beads-run/commit/ce4635efd5b7a3c38c5b2b676c3ca1736ea3fbe5))
+* **ui:** add task ID search and assignee filter to Board view (beads-run-viz.9, beads-run-viz.10) ([50ae0d5](https://github.com/ghchinoy/beads-run/commit/50ae0d55cd4f5a091f74b7acb9ff30a9d0c2acfb))
+* **ui:** migrate from @ghchinoy/luminous-lit to @ghchinoy/lustrous-lit v0.2.0 ([f2dc12f](https://github.com/ghchinoy/beads-run/commit/f2dc12fe11750a642f89d7e4c9315f1b89dae65a))
+* **ui:** migrate from Web Awesome to Luminous design system ([fed4d83](https://github.com/ghchinoy/beads-run/commit/fed4d83d5f98b2d100238c898719ec6e43d69d3f))
+* use sl-badge chips for priority and status display ([9493dea](https://github.com/ghchinoy/beads-run/commit/9493dea0181748dc446dde768fc98a3f266d94b1))
+
+
+### Bug Fixes
+
+* apply webawesome theme classes to html and update css variables ([2901942](https://github.com/ghchinoy/beads-run/commit/29019423457626541b42aada2308c6842cf5496b))
+* build and copy UI static files into Docker container ([8d830d0](https://github.com/ghchinoy/beads-run/commit/8d830d0c43b37187046b31afafbb8a7f321d8d51))
+* build tree hierarchy client-side and guard tree item selection ([40b58a2](https://github.com/ghchinoy/beads-run/commit/40b58a2e67b38d3d16bf60587dfdf1ec0bfd1b8d))
+* change vite.svg to favicon.svg ([195285f](https://github.com/ghchinoy/beads-run/commit/195285fe56bbd524403f8da33a762b3efd2e9275))
+* compile bd with CGO enabled for embedded dolt ([0529881](https://github.com/ghchinoy/beads-run/commit/0529881ab5abb8c2e851063bfd0869d8528bde6f))
+* copy go.sum in Dockerfile to fix build failures ([1e96a64](https://github.com/ghchinoy/beads-run/commit/1e96a64045593d26d91dc192cd1e77fb19b8efa5))
+* remove shoelace CDN autoloader to prevent double registration ([72f26b7](https://github.com/ghchinoy/beads-run/commit/72f26b753ff45b204a1a5744b8e8f9842a4924a8))
+* replace card-text icon with file-lines ([6e28309](https://github.com/ghchinoy/beads-run/commit/6e28309c44ecffe15ce90463cd6a2a623953cfff))
+* restore wa-change events and ensure UI fetch works correctly ([d9f62e5](https://github.com/ghchinoy/beads-run/commit/d9f62e51d3aec6597afd920d093466de34a6d4cb))
+* safely retrieve value attribute from sl-tree-item selection ([b1d3418](https://github.com/ghchinoy/beads-run/commit/b1d341866607cd65bf176ddf9577405d32290990))
+* unwrap JSON envelope in handleSelect to correctly render issue details ([7de1f58](https://github.com/ghchinoy/beads-run/commit/7de1f583d4762711fce20a4d3d64fa64a55aaa17))
+* update event listeners for wa-select and wa-switch to use standard change events ([3e1bc79](https://github.com/ghchinoy/beads-run/commit/3e1bc79573bf9223eda3abff75cfa3511681315b))
+* update icon names to match FontAwesome Free dictionary ([6c6a93a](https://github.com/ghchinoy/beads-run/commit/6c6a93a18fa4b78d7c62299667e4539c571b7107))
+* update webawesome CDN autoloader filename ([9b4c111](https://github.com/ghchinoy/beads-run/commit/9b4c1112c40645e06ce94863fd6a55e3669004e1))
+* update workspace path checks and add native validation scripts ([9687669](https://github.com/ghchinoy/beads-run/commit/9687669b9ce28b1d8bd6bd13545c38ca251c1e4c))
+* use JSON envelope for bd API responses to fix frontend parsing errors ([8388e1a](https://github.com/ghchinoy/beads-run/commit/8388e1a1791d2faeb15cae2cba6bd0ded6b0e7bd))
+
+
+### Miscellaneous Chores
+
+* release 0.1.0 ([9226988](https://github.com/ghchinoy/beads-run/commit/922698830c3a2ffc5944234906570b7576917df0))
