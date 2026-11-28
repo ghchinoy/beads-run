@@ -35,7 +35,7 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
 
 ## Quick Start
 
-Download a prebuilt archive (binary + `ui/dist`) from [GitHub Releases](https://github.com/ghchinoy/beads-run/releases), or build from source:
+Pull the multi-arch container image (`linux/amd64`, `linux/arm64` for Cloud Run & Apple Silicon) from GitHub Container Registry, download a prebuilt archive from [GitHub Releases](https://github.com/ghchinoy/beads-run/releases), or build from source:
 
 ```bash
 git clone https://github.com/ghchinoy/beads-run.git
@@ -267,9 +267,11 @@ GoReleaser v2 ([.goreleaser.yaml](.goreleaser.yaml)):
 - Conventional commits on `main` maintain `CHANGELOG.md`, bump
   `.release-please-manifest.json` and `ui/package.json` in lockstep, and open a
   Release PR.
-- Merging the Release PR creates the `vX.Y.Z` tag & GitHub Release and triggers
-  GoReleaser to publish cross-platform `beads-api` binaries bundled with
-  `ui/dist/` and `checksums.txt`.
+- Merging the Release PR creates the `vX.Y.Z` tag & GitHub Release and triggers:
+  - **GoReleaser** to publish cross-platform `beads-api` binaries bundled with
+    `ui/dist/` and `checksums.txt`.
+  - **Docker Buildx** to publish multi-arch (`linux/amd64`, `linux/arm64`)
+    container images to `ghcr.io/ghchinoy/beads-run:latest` and `:X.Y.Z`.
 - Check the built binary version anytime with `./bin/beads-api -version` or
   `GET /api/info`.
 
