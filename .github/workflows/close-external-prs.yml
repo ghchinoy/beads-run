@@ -1,0 +1,42 @@
+name: Close External Pull Requests
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-external-pr:
+    runs-on: ubuntu-latest
+    # Allowlist maintainers, collaborators, Dependabot, and release-please (github-actions[bot]).
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'github-actions[bot]'
+    steps:
+      - name: Comment and close external PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: [
+                'Thanks for your interest in **beads-run**!',
+                '',
+                'This repository follows an **Issues-Only** contribution policy and does not accept unsolicited external pull requests (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).',
+                '',
+                'Please open an [Issue](../../issues/new/choose) to share your bug report, feature idea, or suggested diff. You are also welcome to fork the repository under the Apache-2.0 license.'
+              ].join('\n')
+            });
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              state: 'closed'
+            });

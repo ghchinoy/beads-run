@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Architecture & Discovery Docs
+    url: https://github.com/ghchinoy/beads-run/blob/main/docs/architecture.md
+    about: How GCS federation, GitHub JSONL ingestion, and IAP auth work
+  - name: Project Onboarding Guide
+    url: https://github.com/ghchinoy/beads-run/blob/main/docs/onboarding.md
+    about: How to federate a beads (bd) project to a GCS bucket

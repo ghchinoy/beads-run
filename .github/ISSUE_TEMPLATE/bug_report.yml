@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug in beads-run API, MCP endpoint, or Beads Explorer UI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please include enough context to reproduce the issue.
+  - type: input
+    id: version
+    attributes:
+      label: beads-run Version
+      description: Output of `./bin/beads-api -version` or `GET /api/info`
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: source_mode
+    attributes:
+      label: Project Source / Mode
+      options:
+        - GCS Federated (bd + Dolt)
+        - GitHub .beads/issues.jsonl (public)
+        - GitHub .beads/issues.jsonl (private / X-GitHub-Token)
+        - MCP (/mcp)
+        - Cloud Run / IAP Deployment
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Commands, HTTP request, or UI actions that trigger the bug
+      placeholder: |
+        1. Run ...
+        2. Open ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What you expected to happen and what actually happened (include redacted logs if applicable)
+    validations:
+      required: true

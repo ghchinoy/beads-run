@@ -1,7 +1,11 @@
 # Beads Run
 
+[![CI](https://github.com/ghchinoy/beads-run/actions/workflows/ci.yml/badge.svg)](https://github.com/ghchinoy/beads-run/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ghchinoy/beads-run)](https://github.com/ghchinoy/beads-run/releases)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 A lightweight, stateless Cloud Run service that serves a web UI (`Beads Explorer`)
-and an HTTP API over [beads](https://github.com/steveyegge/beads) (`bd`) issue
+and an HTTP / MCP API over [beads](https://github.com/steveyegge/beads) (`bd`) issue
 trackers across two sources:
 
 1. **GCS Federated Projects**: Dolt remotes under `$BASE_GCS_URI/<project_id>`,
@@ -15,11 +19,41 @@ trackers across two sources:
 beads project to the bucket, or **[docs/architecture.md](docs/architecture.md)**
 for how GCS discovery, GitHub ingestion, and private repo authentication work.
 
+## Contents
+
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Architecture](#architecture)
+- [API](#api)
+- [Configuration](#configuration)
+- [Development](#development)
+- [Deployment to Cloud Run (with Native IAP)](#deployment-to-cloud-run-with-native-iap)
+- [Testing](#testing)
+- [Releases](#releases)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Quick Start
+
+Download a prebuilt archive (binary + `ui/dist`) from [GitHub Releases](https://github.com/ghchinoy/beads-run/releases), or build from source:
+
+```bash
+git clone https://github.com/ghchinoy/beads-run.git
+cd beads-run
+make build
+```
+
+Run locally against a GCS bucket (using your Application Default Credentials) and open `http://localhost:8080`:
+
+```bash
+BASE_GCS_URI="gs://my-bucket/beads" ./bin/beads-api
+```
+
 ## Features
 
 - **Beads Explorer UI** (Lit 3 + Lustrous `@ghchinoy/lustrous-lit`) at `/`. A
   responsive detail side panel shows the selected issue's dependencies and
-  dependents. It has four views:
+  dependents. It has five views:
   - **Tree**: parent/child hierarchy, color-coded by priority with animated
     disclosure chevrons. Expanded nodes stay expanded across auto-refreshes.
   - **Graph**: dependency graph built with Cytoscape.js and an ELK layered
@@ -28,6 +62,8 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
     children; *blocks* edges point in execution order, *relates-to* edges are
     dashed, and nodes are colored by status.
   - **Board**: Kanban columns by status.
+  - **Dispatch**: execution-surface classification (`surface:*`), readiness filtering,
+    and role × surface matrix.
   - **Timeline**: epic progress bars, daily created/closed throughput, and a
     created → started → closed Gantt chart.
 - **GitHub `.beads/issues.jsonl` & Private Repo Support**: open any public or
@@ -67,6 +103,7 @@ Source: [docs/architecture.dot](docs/architecture.dot). Full design notes:
 | `gcs.go` | `gs://` parsing, dynamic bucket prefix listing and cache |
 | `github.go` | GitHub `.beads/issues.jsonl` fetcher, in-memory parser, auth & LRU cache |
 | `graph.go` | `bd` issues → Cytoscape elements |
+| `mcp.go` | Stateless Streamable HTTP MCP server (`POST /mcp`) |
 | `ui/` | Explorer web app (`ui/src/beads-*.ts`, Lit 3 + `@ghchinoy/lustrous-lit`) |
 
 ## API
@@ -118,7 +155,7 @@ credentials are available.
 
 ## Development
 
-Prerequisites: Go 1.26+, Node 22+, `bd` ≥ 1.3.1 and `dolt` on `PATH`, and
+Prerequisites: Go 1.26+, Node 24+, `bd` ≥ 1.3.1 and `dolt` on `PATH`, and
 Application Default Credentials (`gcloud auth application-default login`).
 
 ```bash
@@ -235,6 +272,10 @@ GoReleaser v2 ([.goreleaser.yaml](.goreleaser.yaml)):
   `ui/dist/` and `checksums.txt`.
 - Check the built binary version anytime with `./bin/beads-api -version` or
   `GET /api/info`.
+
+## Contributing
+
+`beads-run` follows an **Issues-Only** contribution policy and does not accept unsolicited external pull requests. Please open an [Issue](../../issues/new/choose) for bug reports or feature requests, or fork freely under the Apache-2.0 license. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License
 

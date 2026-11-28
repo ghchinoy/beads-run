@@ -4,7 +4,7 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
 
 > **Architecture in one line:** Issues live in a local Dolt database
 > (`.beads/dolt/`); cross-machine and Cloud Run sync uses `bd sync` against a
-> federated GCS bucket remote (`gs://genai-blackbelt-fishfooding-ghchinoy-beads/<project-id>`
+> federated GCS bucket remote (`gs://<beads-bucket>/<project-id>`
 > configured as `origin`) — separate from `refs/heads/*` where your code lives.
 > `.beads/issues.jsonl` is a passive export, not the wire protocol.
 >
@@ -28,6 +28,9 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
   - Built with Lit 3 and **Lustrous (`@ghchinoy/lustrous-lit`)**, vendored as a local tarball in `ui/vendor/ghchinoy-lustrous-lit-*.tgz` (and copied into the Docker build stage before `npm ci` in `Dockerfile`). When upgrading Lustrous, pack the updated `.tgz` into `ui/vendor/` and update `ui/package.json`.
 - **Architecture Diagrams (`docs/architecture.dot`):**
   - Rendered in light mode (`docs/architecture-light.webp`) via `make diagram` using `../graphviz-style/theme/luminous.gvpr -a light`. Never commit `*.png` or `*.svg` previews.
+- **Public Governance & Dependabot (`.github/`):**
+  - Repository is **Issues-Only** (`CONTRIBUTING.md`, `.github/workflows/close-external-prs.yml`). Only `OWNER`, `MEMBER`, `COLLABORATOR`, `dependabot[bot]`, and `github-actions[bot]` may keep PRs open.
+  - `.github/dependabot.yml` groups weekly minor/patch bumps across `gomod`, `npm` (`/ui`), `docker`, and `github-actions`, holding `semver-major` updates for deliberate review.
 - **Deployment Config (`.env`):**
   - `scripts/deploy.sh` reads `PROJECT_ID`, `BASE_GCS_URI`, `USE_IAP`, and `IAP_GROUP` from a gitignored `.env` file (template in `.env.example`) and fails fast if required variables are missing.
 - **Go Unit Testing (`*_test.go`):**
