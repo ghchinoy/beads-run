@@ -84,16 +84,20 @@ the `X-GitHub-Token` request header.
 | Method & path | Description |
 |---|---|
 | `GET /` | Beads Explorer UI |
-| `GET /healthz` | Liveness check |
+| `GET /healthz` | Liveness check (`{"status":"ok","version":"..."}`, local/internal) |
+| `GET /api/info` | Cloud Run-safe service discovery (`version`, `base_gcs_uri`, `onboarding_command`, `capabilities`) |
+| `GET /api/summary` | Single-call portfolio rollup (`open`, `ready`, `in_progress`, `blocked`, `cached`, `schema_drift`) across federated & watched projects |
 | `GET /api/projects` | `{"projects": [...], "github_projects": [...]}` from `BASE_GCS_URI` and `GITHUB_REPOS` |
 | `GET /api/projects/{id}/issues` | Open, in-progress, blocked, and deferred issues (`bd list`, no row limit) |
 | `GET /api/projects/{id}/issues/all` | All issues, including closed |
+| `GET /api/projects/{id}/ready[?surface=&assignee=&limit=]` | Unblocked open issues ready for work, classified by `surface:*` label and sorted by `(priority, id)` |
 | `GET /api/projects/{id}/issues/{issue_id}` | One issue with its dependencies and dependents (`bd show`); `404` if not found |
 | `GET /api/projects/{id}/graph[?all=true&as_of=<hash>]` | Cytoscape elements: `{"nodes": [...], "edges": [...]}` (supports Dolt `AS OF` commit hash) |
 | `GET /api/projects/{id}/timeline` | Dolt commit history (`{"commits": [...], "total_commits": N, "flattened": bool}`) |
 | `GET /api/projects/{id}/epics` | Epic completion (`bd epic status`) |
 | `GET /api/projects/{id}/status` | Summary counts (`bd status`) |
 | `POST /api/projects/{id}/sync` | Runs `bd sync` (federated) or refreshes `.beads/issues.jsonl` cache (GitHub) |
+| `POST /mcp` | Stateless Streamable HTTP MCP endpoint (`beads_info`, `beads_list_projects`, `beads_list_issues`, `beads_show_issue`, `beads_project_status`, `beads_sync_project`) |
 
 ## Configuration
 
@@ -146,8 +150,10 @@ What `scripts/deploy.sh` automates:
   and grants it `roles/storage.objectAdmin` on the GCS bucket (plus
   `roles/secretmanager.secretAccessor` if `GITHUB_TOKEN_SECRET` is set).
 - **Optional caller service account:** set `CREATE_CALLER_SA="true"` to also create
-  `beads-run-api-caller@<PROJECT_ID>.iam.gserviceaccount.com` and grant it IAP access
-  for programmatic/agent callers.
+  `beads-run-api-caller@<PROJECT_ID>.iam.gserviceaccount.com`, grant it IAP access,
+  and grant `roles/iam.serviceAccountTokenCreator` to each `user:` principal in
+  `IAP_MEMBERS` (and optional `DEPLOY_USER`) so local tools can mint short-lived
+  OIDC tokens via impersonation without static keys.
 - **Cloud Run native IAP (`USE_IAP="true"`):** enables `iap.googleapis.com`, deploys
   with `--no-allow-unauthenticated --iap`, grants `roles/run.invoker` to the IAP
   service agent (`service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com`),
@@ -201,13 +207,34 @@ The `Dockerfile` pins Node, Go, Alpine, bd (`BD_VERSION`), and Dolt
 - Native end-to-end: [docs/native-testing.md](docs/native-testing.md) (`scripts/validate_native.sh`)
 - Container end-to-end with Apple `container`: [docs/manual-testing.md](docs/manual-testing.md) (`scripts/validate_local.sh`)
 
-The deployed service requires IAM authentication (`--no-allow-unauthenticated`),
-so pass an **identity token**:
+The deployed service requires IAM/IAP authentication (`--no-allow-unauthenticated --iap`),
+so pass an **audience-scoped OIDC identity token** via the caller service account
+(use your **IAP OAuth Client ID** as `--audiences` for custom OAuth IAP on
+non-Organization projects, or `${SERVICE_URL}` for direct Cloud Run IAM):
 
 ```bash
 export SERVICE_URL=$(gcloud run services describe beads-run-api --region us-central1 --format='value(status.url)')
-curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" "${SERVICE_URL}/api/projects" | jq .
+export CALLER_SA="beads-run-api-caller@${PROJECT_ID}.iam.gserviceaccount.com"
+TOKEN=$(gcloud auth print-identity-token \
+  --impersonate-service-account="${CALLER_SA}" \
+  --audiences="${IAP_CLIENT_ID_OR_SERVICE_URL}")
+curl -s -H "Authorization: Bearer ${TOKEN}" "${SERVICE_URL}/api/info" | jq .
 ```
+
+## Releases
+
+Versioning and releases are automated via `release-please`
+([.github/workflows/release-please.yml](.github/workflows/release-please.yml)) and
+GoReleaser v2 ([.goreleaser.yaml](.goreleaser.yaml)):
+
+- Conventional commits on `main` maintain `CHANGELOG.md`, bump
+  `.release-please-manifest.json` and `ui/package.json` in lockstep, and open a
+  Release PR.
+- Merging the Release PR creates the `vX.Y.Z` tag & GitHub Release and triggers
+  GoReleaser to publish cross-platform `beads-api` binaries bundled with
+  `ui/dist/` and `checksums.txt`.
+- Check the built binary version anytime with `./bin/beads-api -version` or
+  `GET /api/info`.
 
 ## License
 

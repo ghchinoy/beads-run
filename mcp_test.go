@@ -178,3 +178,122 @@ func TestClassifySurface(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_ReadyEndpoint(t *testing.T) {
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {out: []byte(`{"data":[
+				{"id":"proj-b","title":"Ready P2","status":"open","priority":2,"issue_type":"task","assignee":"alice","labels":["surface:local-only"]},
+				{"id":"proj-a","title":"Ready P1","status":"open","priority":1,"issue_type":"task","labels":["surface:local-only"]},
+				{"id":"proj-c","title":"Blocked","status":"open","priority":0,"issue_type":"task","labels":["surface:local-only"],"dependencies":[{"issue_id":"proj-c","depends_on_id":"proj-a","type":"blocks"}]},
+				{"id":"proj-d","title":"Cloud","status":"open","priority":1,"issue_type":"task","labels":["surface:local-only","verify:cloud-gated"]},
+				{"id":"proj-e","title":"Closed","status":"closed","priority":0,"issue_type":"task"}
+			],"schema_version":1}`)},
+		},
+	}
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute),
+		runner:     runner,
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	h := srv.routes()
+
+	// Filter by surface=local-only & assignee=unassigned -> only proj-a.
+	req := httptest.NewRequest(http.MethodGet, "/api/projects/proj/ready?surface=local-only&assignee=unassigned", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /ready status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Count int            `json:"count"`
+		Data  []mcpIssueItem `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding /ready: %v", err)
+	}
+	if got.Count != 1 || len(got.Data) != 1 || got.Data[0].ID != "proj-a" {
+		t.Errorf("/ready(local-only, unassigned) = %+v, want [proj-a]", got)
+	}
+
+	// Limit=1 across all ready local-only -> proj-a (sorted by priority ASC, id ASC).
+	req = httptest.NewRequest(http.MethodGet, "/api/projects/proj/ready?surface=local-only&limit=1", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /ready?limit=1 status = %d, want 200", rec.Code)
+	}
+	got.Count, got.Data = 0, nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding /ready?limit=1: %v", err)
+	}
+	if got.Count != 1 || len(got.Data) != 1 || got.Data[0].ID != "proj-a" {
+		t.Errorf("/ready?limit=1 = %+v, want [proj-a]", got)
+	}
+
+	// Invalid limit -> 400.
+	req = httptest.NewRequest(http.MethodGet, "/api/projects/proj/ready?limit=-1", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("GET /ready?limit=-1 status = %d, want 400", rec.Code)
+	}
+}
+
+func TestServer_SummaryEndpoint(t *testing.T) {
+	wsRoot := t.TempDir()
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {out: []byte(`{"data":[
+				{"id":"alpha-1","title":"Ready","status":"open","priority":1,"issue_type":"task"},
+				{"id":"alpha-2","title":"Blocked","status":"open","priority":2,"issue_type":"task","dependencies":[{"issue_id":"alpha-2","depends_on_id":"alpha-1","type":"blocks"}]},
+				{"id":"alpha-3","title":"Active","status":"in_progress","priority":1,"issue_type":"task"},
+				{"id":"alpha-4","title":"Done","status":"closed","priority":1,"issue_type":"task"}
+			],"schema_version":1}`)},
+		},
+	}
+	wm := newWorkspaceManager(wsRoot, gcsLocation{Bucket: "test-bucket"}.ProjectURI, runner, time.Minute)
+	// Warm-clone only "alpha"; leave "beta" uncached.
+	if err := wm.Do(t.Context(), "alpha", func(string) error { return nil }); err != nil {
+		t.Fatalf("warming alpha: %v", err)
+	}
+
+	srv := &server{
+		baseGCSURI: "gs://test-bucket",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"alpha", "beta"}}, time.Minute),
+		workspaces: wm,
+		runner:     runner,
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/summary", nil)
+	rec := httptest.NewRecorder()
+	srv.routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/summary status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	var got struct {
+		GeneratedAt string                `json:"generated_at"`
+		Projects    []projectSummaryEntry `json:"projects"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding /api/summary: %v", err)
+	}
+	if got.GeneratedAt == "" {
+		t.Errorf("generated_at is empty")
+	}
+	if len(got.Projects) != 2 {
+		t.Fatalf("len(projects) = %d, want 2 (%+v)", len(got.Projects), got.Projects)
+	}
+	alpha, beta := got.Projects[0], got.Projects[1]
+	if alpha.ID != "alpha" || !alpha.Cached || alpha.Open != 3 || alpha.Ready != 1 || alpha.InProgress != 1 || alpha.Blocked != 1 {
+		t.Errorf("alpha summary = %+v, want cached=true open=3 ready=1 in_progress=1 blocked=1", alpha)
+	}
+	if beta.ID != "beta" || beta.Cached {
+		t.Errorf("beta summary = %+v, want cached=false", beta)
+	}
+}

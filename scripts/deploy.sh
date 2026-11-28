@@ -138,6 +138,26 @@ ensure_service_account "${SERVICE_NAME}-sa" "${SERVICE_ACCOUNT}" "Beads Run Serv
 if [ "${CREATE_CALLER_SA}" = "true" ]; then
     echo "Checking Caller Service Account..."
     ensure_service_account "${CALLER_SA_NAME}" "${CALLER_SERVICE_ACCOUNT}" "Beads Run Caller Service Account"
+
+    # Allow individual IAP users (and optional DEPLOY_USER) to mint short-lived
+    # OIDC identity tokens via impersonation without static JSON keys.
+    TOKEN_CREATORS=()
+    for member in "${IAP_MEMBER_LIST[@]}"; do
+        if [[ "${member}" == user:* ]]; then
+            TOKEN_CREATORS+=("${member}")
+        fi
+    done
+    if [ -n "${DEPLOY_USER:-}" ]; then
+        TOKEN_CREATORS+=("user:${DEPLOY_USER}")
+    fi
+    for creator in ${TOKEN_CREATORS[@]+"${TOKEN_CREATORS[@]}"}; do
+        echo "Granting Service Account Token Creator on ${CALLER_SERVICE_ACCOUNT} to ${creator}..."
+        gcloud iam service-accounts add-iam-policy-binding "${CALLER_SERVICE_ACCOUNT}" \
+            --project="${PROJECT_ID}" \
+            --member="${creator}" \
+            --role="roles/iam.serviceAccountTokenCreator" \
+            --condition=None --quiet >/dev/null
+    done
 fi
 
 echo "Granting bucket roles..."

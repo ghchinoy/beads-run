@@ -1,5 +1,5 @@
 # Versions are pinned so builds are reproducible. Bump deliberately.
-ARG NODE_VERSION=22
+ARG NODE_VERSION=24
 ARG GO_VERSION=1.26
 ARG ALPINE_VERSION=3.22
 # bd release; see https://github.com/steveyegge/beads/releases

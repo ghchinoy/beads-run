@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,11 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // idPattern matches acceptable project and issue IDs. Requiring a leading
@@ -84,9 +89,11 @@ func (s *server) routes() http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /api/info", s.handleInfo)
+	mux.HandleFunc("GET /api/summary", s.handleSummary)
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	mux.HandleFunc("GET /api/projects/{project_id}/issues", s.handleListIssues(false))
 	mux.HandleFunc("GET /api/projects/{project_id}/issues/all", s.handleListIssues(true))
+	mux.HandleFunc("GET /api/projects/{project_id}/ready", s.handleReady)
 	mux.HandleFunc("GET /api/projects/{project_id}/issues/{issue_id}", s.handleShowIssue)
 	mux.HandleFunc("GET /api/projects/{project_id}/epics", s.handleEpics)
 	mux.HandleFunc("GET /api/projects/{project_id}/status", s.handleStatus)
@@ -103,6 +110,219 @@ func (s *server) routes() http.Handler {
 
 func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(r.Context(), w, http.StatusOK, s.serviceInfoPayload())
+}
+
+type projectSummaryEntry struct {
+	ID           string `json:"id"`
+	Source       string `json:"source"`
+	Cached       bool   `json:"cached"`
+	Open         int    `json:"open"`
+	Ready        int    `json:"ready"`
+	InProgress   int    `json:"in_progress"`
+	Blocked      int    `json:"blocked"`
+	SchemaDrift  bool   `json:"schema_drift,omitempty"`
+	LastSyncedAt string `json:"last_synced_at,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	gcsProjects, err := s.catalog.Projects(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "listing projects for summary", "error", err)
+		writeError(ctx, w, http.StatusBadGateway, "failed to list projects")
+		return
+	}
+	var ghProjects []string
+	if s.github != nil {
+		ghProjects = s.github.WatchedIDs()
+	}
+
+	results := make([]projectSummaryEntry, 0, len(gcsProjects)+len(ghProjects))
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, 4)
+	)
+
+	for _, id := range gcsProjects {
+		wg.Add(1)
+		go func(projectID string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			entry := projectSummaryEntry{ID: projectID, Source: "gcs"}
+			cached, lastPull, drift := s.workspaces.WorkspaceStatus(projectID)
+			entry.Cached = cached
+			entry.SchemaDrift = drift
+			if !lastPull.IsZero() {
+				entry.LastSyncedAt = lastPull.UTC().Format(time.RFC3339)
+			}
+			if cached {
+				out, runErr := s.run(ctx, projectID, "list", "--all", "--limit", "0", "--brief", "--json")
+				if runErr != nil {
+					slog.WarnContext(ctx, "summary list failed", "project", projectID, "error", runErr)
+					entry.Error = "failed to read cached workspace"
+				} else if issues, decErr := decodeIssueList(out); decErr != nil {
+					slog.WarnContext(ctx, "summary decode failed", "project", projectID, "error", decErr)
+					entry.Error = "unexpected bd output"
+				} else {
+					entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(issues)
+					_, updatedPull, updatedDrift := s.workspaces.WorkspaceStatus(projectID)
+					entry.SchemaDrift = updatedDrift
+					if !updatedPull.IsZero() {
+						entry.LastSyncedAt = updatedPull.UTC().Format(time.RFC3339)
+					}
+				}
+			}
+			mu.Lock()
+			results = append(results, entry)
+			mu.Unlock()
+		}(id)
+	}
+
+	for _, rawID := range ghProjects {
+		wg.Add(1)
+		go func(ghID string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			entry := projectSummaryEntry{ID: ghID, Source: "github"}
+			repo, ok := parseGitHubProjectID(ghID)
+			if !ok {
+				entry.Error = "invalid github project id"
+			} else if snap, _, snapErr := s.github.Snapshot(ctx, repo, "", false); snapErr != nil {
+				slog.WarnContext(ctx, "summary github snapshot failed", "project", ghID, "error", snapErr)
+				entry.Error = "failed to fetch github issues"
+			} else {
+				entry.Cached = true
+				entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(snap.graphIssues(true))
+			}
+			mu.Lock()
+			results = append(results, entry)
+			mu.Unlock()
+		}(rawID)
+	}
+
+	wg.Wait()
+	slices.SortFunc(results, func(a, b projectSummaryEntry) int {
+		if c := cmp.Compare(a.Source, b.Source); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	writeJSON(ctx, w, http.StatusOK, map[string]any{
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"projects":     results,
+	})
+}
+
+func summarizeIssues(issues []issue) (open, ready, inProgress, blocked int) {
+	statusByID := make(map[string]string, len(issues))
+	for _, iss := range issues {
+		statusByID[iss.ID] = iss.Status
+	}
+	for _, iss := range issues {
+		switch iss.Status {
+		case "closed":
+			continue
+		case "in_progress":
+			open++
+			inProgress++
+		case "blocked":
+			open++
+			blocked++
+		case "open":
+			open++
+			if isIssueReady(iss, statusByID) {
+				ready++
+			} else {
+				blocked++
+			}
+		default:
+			open++
+		}
+	}
+	return open, ready, inProgress, blocked
+}
+
+func (s *server) handleReady(w http.ResponseWriter, r *http.Request) {
+	limit := 0
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		n, err := strconv.Atoi(rawLimit)
+		if err != nil || n < 0 {
+			writeError(r.Context(), w, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		limit = n
+	}
+	surface := r.URL.Query().Get("surface")
+	assignee := r.URL.Query().Get("assignee")
+
+	var (
+		projectID string
+		issues    []issue
+	)
+	if isGitHubProject(r) {
+		snap, ok := s.resolveGitHubRepo(w, r)
+		if !ok {
+			return
+		}
+		projectID = r.PathValue("project_id")
+		issues = snap.graphIssues(true)
+	} else {
+		var ok bool
+		projectID, ok = s.resolveProject(w, r)
+		if !ok {
+			return
+		}
+		out, err := s.run(r.Context(), projectID, "list", "--all", "--limit", "0", "--brief", "--json")
+		if err != nil {
+			writeBdFailure(r.Context(), w, projectID, err)
+			return
+		}
+		issues, err = decodeIssueList(out)
+		if err != nil {
+			slog.ErrorContext(r.Context(), "decoding issues for ready", "error", err)
+			writeError(r.Context(), w, http.StatusBadGateway, "unexpected bd output")
+			return
+		}
+		s.setWorkspaceHeaders(w, projectID)
+	}
+
+	ready := filterReadyIssues(issues, surface, assignee, limit)
+	writeJSON(r.Context(), w, http.StatusOK, map[string]any{
+		"schema_version": 1,
+		"project_id":     projectID,
+		"count":          len(ready),
+		"data":           ready,
+	})
+}
+
+func filterReadyIssues(issues []issue, surface, assignee string, limit int) []mcpIssueItem {
+	items := filterIssuesForMCP(issues, true, true, surface)
+	wantAssignee := strings.ToLower(strings.TrimSpace(assignee))
+	if wantAssignee != "" {
+		filtered := make([]mcpIssueItem, 0, len(items))
+		for _, item := range items {
+			got := strings.ToLower(strings.TrimSpace(item.Assignee))
+			if wantAssignee == "unassigned" {
+				if got == "" {
+					filtered = append(filtered, item)
+				}
+			} else if got == wantAssignee {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
+	}
+	if limit > 0 && len(items) > limit {
+		items = items[:limit]
+	}
+	return items
 }
 
 func withSecurityHeaders(next http.Handler) http.Handler {

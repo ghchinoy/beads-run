@@ -61,6 +61,23 @@ func (m *workspaceManager) project(projectID string) *projectWorkspace {
 	return p
 }
 
+// WorkspaceStatus reports whether projectID already has a local clone on disk,
+// when it was last pulled, and whether it recently hit schema drift.
+func (m *workspaceManager) WorkspaceStatus(projectID string) (cached bool, lastPull time.Time, schemaDrift bool) {
+	if _, err := os.Stat(filepath.Join(m.root, projectID, ".beads")); err == nil {
+		cached = true
+	}
+	m.mu.Lock()
+	p, ok := m.projects[projectID]
+	m.mu.Unlock()
+	if !ok {
+		return cached, time.Time{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return cached, p.lastPull, p.schemaDrift
+}
+
 // HasSchemaDrift reports whether projectID's remote recently triggered a
 // stomped-merge schema-drift recovery on pull.
 func (m *workspaceManager) HasSchemaDrift(projectID string) bool {
