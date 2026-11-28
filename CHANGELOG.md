@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/ghchinoy/beads-run/compare/v0.1.0...v0.2.0) (2026-11-28)
+
+
+### Features
+
+* **companion:** add GET /api/summary, /ready, IAP caller ergonomics, and Node 24 ([f105d3d](https://github.com/ghchinoy/beads-run/commit/f105d3d80cb2e515ff34fddc9ce7354ce5c9b22e))
+
 ## 0.1.0 (2026-11-28)
 
 
