@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/ghchinoy/beads-run/compare/v0.2.0...v0.3.0) (2026-11-28)
+
+
+### Features
+
+* **release:** publish multi-arch GHCR container images on release ([3f677c4](https://github.com/ghchinoy/beads-run/commit/3f677c43f6252c469ade748f1c6dfe0fb7cf5f1e))
+
 ## [0.2.0](https://github.com/ghchinoy/beads-run/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
