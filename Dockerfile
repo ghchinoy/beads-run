@@ -26,7 +26,7 @@ ARG BUILD_DATE=unknown
 ENV GOTOOLCHAIN=auto
 # CGO is required for bd's embedded Dolt engine. The gms_pure_go tag uses Go's
 # regexp instead of ICU, so no ICU headers or runtime libraries are needed.
-RUN apk add --no-cache gcc g++ musl-dev
+RUN apk upgrade --no-cache && apk add --no-cache gcc g++ musl-dev
 RUN CGO_ENABLED=1 go install -tags gms_pure_go github.com/steveyegge/beads/cmd/bd@${BD_VERSION}
 
 WORKDIR /app
@@ -40,7 +40,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # Stage 3: Runtime image.
 FROM alpine:${ALPINE_VERSION}
 ARG DOLT_VERSION
-RUN apk add --no-cache bash ca-certificates curl git libstdc++ libgcc
+RUN apk upgrade --no-cache && apk add --no-cache bash ca-certificates curl git libstdc++ libgcc
 
 RUN curl -fsSL "https://github.com/dolthub/dolt/releases/download/${DOLT_VERSION}/install.sh" | bash
 

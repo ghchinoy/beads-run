@@ -124,23 +124,7 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 			return dir, nil
 		}
 		// A failed pull is not fatal: serve the last known state.
-		if _, pullErr := m.runner.Run(ctx, dir, "dolt", "pull"); pullErr != nil {
-			if isPullStompedError(pullErr) {
-				p.schemaDrift = true
-				slog.WarnContext(ctx, "pull blocked by local schema drift; re-cloning workspace", "project", projectID, "error", pullErr)
-				if recloneErr := m.reclone(ctx, dir, projectID); recloneErr != nil {
-					slog.WarnContext(ctx, "re-clone failed; serving cached state", "project", projectID, "error", recloneErr)
-				} else {
-					p.lastRevision = rev
-					slog.InfoContext(ctx, "workspace refreshed via clean re-clone", "project", projectID)
-				}
-			} else {
-				slog.WarnContext(ctx, "pull failed; serving cached state", "project", projectID, "error", pullErr)
-			}
-		} else {
-			p.schemaDrift = false
-			p.lastRevision = rev
-		}
+		m.pullOrReclone(ctx, dir, projectID, rev, p)
 		p.lastPull = m.now()
 		return dir, nil
 	case !errors.Is(err, fs.ErrNotExist):
@@ -154,6 +138,31 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 	p.lastRevision = rev
 	p.lastPull = m.now()
 	return dir, nil
+}
+
+// pullOrReclone refreshes an existing workspace with a Dolt pull, falling back
+// to a clean re-clone when local schema drift blocks the pull. Failures are
+// logged and non-fatal so callers can serve the last cached state.
+// Must be called with p.mu held.
+func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, rev string, p *projectWorkspace) {
+	_, pullErr := m.runner.Run(ctx, dir, "dolt", "pull")
+	if pullErr == nil {
+		p.schemaDrift = false
+		p.lastRevision = rev
+		return
+	}
+	if !isPullStompedError(pullErr) {
+		slog.WarnContext(ctx, "pull failed; serving cached state", "project", projectID, "error", pullErr)
+		return
+	}
+	p.schemaDrift = true
+	slog.WarnContext(ctx, "pull blocked by local schema drift; re-cloning workspace", "project", projectID, "error", pullErr)
+	if recloneErr := m.reclone(ctx, dir, projectID); recloneErr != nil {
+		slog.WarnContext(ctx, "re-clone failed; serving cached state", "project", projectID, "error", recloneErr)
+		return
+	}
+	p.lastRevision = rev
+	slog.InfoContext(ctx, "workspace refreshed via clean re-clone", "project", projectID)
 }
 
 func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string) error {

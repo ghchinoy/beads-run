@@ -1,6 +1,10 @@
 .git
 .gitignore
 .beads
+.dolt
+.serena
+.env
+.env.*
 *.gate.lock*
 bin
 ui/node_modules

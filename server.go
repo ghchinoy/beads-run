@@ -152,30 +152,7 @@ func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			entry := projectSummaryEntry{ID: projectID, Source: "gcs"}
-			cached, lastPull, drift := s.workspaces.WorkspaceStatus(projectID)
-			entry.Cached = cached
-			entry.SchemaDrift = drift
-			if !lastPull.IsZero() {
-				entry.LastSyncedAt = lastPull.UTC().Format(time.RFC3339)
-			}
-			if cached {
-				out, runErr := s.run(ctx, projectID, "list", "--all", "--limit", "0", "--brief", "--json")
-				if runErr != nil {
-					slog.WarnContext(ctx, "summary list failed", "project", projectID, "error", runErr)
-					entry.Error = "failed to read cached workspace"
-				} else if issues, decErr := decodeIssueList(out); decErr != nil {
-					slog.WarnContext(ctx, "summary decode failed", "project", projectID, "error", decErr)
-					entry.Error = "unexpected bd output"
-				} else {
-					entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(issues)
-					_, updatedPull, updatedDrift := s.workspaces.WorkspaceStatus(projectID)
-					entry.SchemaDrift = updatedDrift
-					if !updatedPull.IsZero() {
-						entry.LastSyncedAt = updatedPull.UTC().Format(time.RFC3339)
-					}
-				}
-			}
+			entry := s.summarizeGCSProject(ctx, projectID)
 			mu.Lock()
 			results = append(results, entry)
 			mu.Unlock()
@@ -189,17 +166,7 @@ func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			entry := projectSummaryEntry{ID: ghID, Source: "github"}
-			repo, ok := parseGitHubProjectID(ghID)
-			if !ok {
-				entry.Error = "invalid github project id"
-			} else if snap, _, snapErr := s.github.Snapshot(ctx, repo, "", false); snapErr != nil {
-				slog.WarnContext(ctx, "summary github snapshot failed", "project", ghID, "error", snapErr)
-				entry.Error = "failed to fetch github issues"
-			} else {
-				entry.Cached = true
-				entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(snap.graphIssues(true))
-			}
+			entry := s.summarizeGitHubProject(ctx, ghID)
 			mu.Lock()
 			results = append(results, entry)
 			mu.Unlock()
@@ -218,6 +185,56 @@ func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"projects":     results,
 	})
+}
+
+func (s *server) summarizeGCSProject(ctx context.Context, projectID string) projectSummaryEntry {
+	entry := projectSummaryEntry{ID: projectID, Source: "gcs"}
+	cached, lastPull, drift := s.workspaces.WorkspaceStatus(projectID)
+	entry.Cached = cached
+	entry.SchemaDrift = drift
+	if !lastPull.IsZero() {
+		entry.LastSyncedAt = lastPull.UTC().Format(time.RFC3339)
+	}
+	if !cached {
+		return entry
+	}
+	out, runErr := s.run(ctx, projectID, "list", "--all", "--limit", "0", "--brief", "--json")
+	if runErr != nil {
+		slog.WarnContext(ctx, "summary list failed", "project", projectID, "error", runErr)
+		entry.Error = "failed to read cached workspace"
+		return entry
+	}
+	issues, decErr := decodeIssueList(out)
+	if decErr != nil {
+		slog.WarnContext(ctx, "summary decode failed", "project", projectID, "error", decErr)
+		entry.Error = "unexpected bd output"
+		return entry
+	}
+	entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(issues)
+	_, updatedPull, updatedDrift := s.workspaces.WorkspaceStatus(projectID)
+	entry.SchemaDrift = updatedDrift
+	if !updatedPull.IsZero() {
+		entry.LastSyncedAt = updatedPull.UTC().Format(time.RFC3339)
+	}
+	return entry
+}
+
+func (s *server) summarizeGitHubProject(ctx context.Context, ghID string) projectSummaryEntry {
+	entry := projectSummaryEntry{ID: ghID, Source: "github"}
+	repo, ok := parseGitHubProjectID(ghID)
+	if !ok {
+		entry.Error = "invalid github project id"
+		return entry
+	}
+	snap, _, snapErr := s.github.Snapshot(ctx, repo, "", false)
+	if snapErr != nil {
+		slog.WarnContext(ctx, "summary github snapshot failed", "project", ghID, "error", snapErr)
+		entry.Error = "failed to fetch github issues"
+		return entry
+	}
+	entry.Cached = true
+	entry.Open, entry.Ready, entry.InProgress, entry.Blocked = summarizeIssues(snap.graphIssues(true))
+	return entry
 }
 
 func summarizeIssues(issues []issue) (open, ready, inProgress, blocked int) {
