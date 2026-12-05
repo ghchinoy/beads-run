@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/ghchinoy/beads-run/compare/v0.2.0...v0.3.0) (2026-12-05)
+
+
+### Features
+
+* **release:** publish multi-arch GHCR container images on release ([3f677c4](https://github.com/ghchinoy/beads-run/commit/3f677c43f6252c469ade748f1c6dfe0fb7cf5f1e))
+
+
+### Bug Fixes
+
+* **security:** bump Go floor to 1.26.10, pin CI Node 24.22.1, and harden container/ignores ([9ab1b12](https://github.com/ghchinoy/beads-run/commit/9ab1b12f1a5b3035684f8f2f338081202410ac03))
+
 ## [0.2.0](https://github.com/ghchinoy/beads-run/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
