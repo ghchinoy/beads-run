@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1](https://github.com/ghchinoy/beads-run/compare/v0.3.0...v0.3.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **dolt:** run shared managed dolt sql-server to support Dolt 2.x remotes (beads-run-c9n) ([c2c8b24](https://github.com/ghchinoy/beads-run/commit/c2c8b24582690ba471d00de8bdeb19eb47f1613f))
+
+
+### Performance Improvements
+
+* **deploy:** prebuilt bd on Debian runtime, e2-highcpu-8 Cloud Build, and GHCR release deploys (beads-run-6vp, beads-run-tsd, beads-run-ul3) ([eef768c](https://github.com/ghchinoy/beads-run/commit/eef768ce400e7b395d2c903ab4fbab3b1c6e22dd))
+
 ## [0.3.0](https://github.com/ghchinoy/beads-run/compare/v0.2.0...v0.3.0) (2026-12-05)
 
 
