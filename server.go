@@ -30,6 +30,16 @@ const openStatuses = "open,in_progress,blocked,deferred"
 // triggered a stomped-merge schema-drift re-clone.
 const schemaDriftHeader = "X-Beads-Schema-Drift"
 
+const (
+	// remoteTimelineSQL queries the shared remote tracking ref so the timeline
+	// excludes container-local commits ("bd init", local pull merges) whose
+	// hashes only exist on a single Cloud Run instance.
+	remoteTimelineSQL = "SELECT commit_hash, committer, message, date FROM dolt_log('remotes/origin/main') ORDER BY date ASC;"
+	// localTimelineSQL is used when remotes/origin/main is unavailable (for
+	// example, a local-only database or a non-main default branch).
+	localTimelineSQL = "SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;"
+)
+
 // server holds the dependencies shared by all HTTP handlers.
 type server struct {
 	baseGCSURI string
@@ -514,9 +524,23 @@ func (s *server) handleGraphAsOf(w http.ResponseWriter, r *http.Request, project
 	}
 	issuesSQL := fmt.Sprintf("SELECT id, title, status, priority, issue_type, assignee FROM issues AS OF '%s';", asOf)
 	out, err := s.run(r.Context(), projectID, "sql", "--json", "-q", issuesSQL)
+	if err != nil && isCommitNotFound(err) {
+		if refreshed, refreshErr := s.workspaces.Refresh(r.Context(), projectID); refreshErr != nil {
+			slog.WarnContext(r.Context(), "refreshing workspace after missing as_of commit",
+				"project", projectID, "as_of", asOf, "error", refreshErr)
+		} else if refreshed {
+			out, err = s.run(r.Context(), projectID, "sql", "--json", "-q", issuesSQL)
+		}
+	}
 	if err != nil {
 		if isTableNotFound(err, "issues") {
+			s.setWorkspaceHeaders(w, projectID)
 			writeJSON(r.Context(), w, http.StatusOK, issueGraph{Nodes: []graphNode{}, Edges: []graphEdge{}})
+			return
+		}
+		if isCommitNotFound(err) {
+			slog.InfoContext(r.Context(), "as_of commit not found", "project", projectID, "as_of", asOf, "error", err)
+			writeError(r.Context(), w, http.StatusNotFound, "commit not found")
 			return
 		}
 		writeBdFailure(r.Context(), w, projectID, err)
@@ -559,6 +583,7 @@ func (s *server) handleGraphAsOf(w http.ResponseWriter, r *http.Request, project
 	}
 
 	s.populateAsOfDependencies(r.Context(), projectID, asOf, issueMap)
+	s.setWorkspaceHeaders(w, projectID)
 	writeJSON(r.Context(), w, http.StatusOK, buildIssueGraph(issues))
 }
 
@@ -643,8 +668,12 @@ func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := s.run(r.Context(), projectID, "sql", "--json", "-q",
-		"SELECT commit_hash, committer, message, date FROM dolt_log ORDER BY date ASC;")
+	out, err := s.run(r.Context(), projectID, "sql", "--json", "-q", remoteTimelineSQL)
+	if err != nil && isRemoteRefNotFound(err) {
+		slog.InfoContext(r.Context(), "remote timeline ref unavailable; falling back to local dolt_log",
+			"project", projectID, "error", err)
+		out, err = s.run(r.Context(), projectID, "sql", "--json", "-q", localTimelineSQL)
+	}
 	if err != nil {
 		writeBdFailure(r.Context(), w, projectID, err)
 		return
@@ -683,13 +712,32 @@ func (s *server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(r.Context(), w, http.StatusOK, timeline)
 }
 
-func isTableNotFound(err error, table string) bool {
-	var bdErr *bdError
-	if errors.As(err, &bdErr) {
-		needle := "table not found: " + table
-		return strings.Contains(bdErr.EnvelopeError(), needle) || strings.Contains(bdErr.Stderr, needle)
+func bdErrorContainsAny(err error, needles ...string) bool {
+	bdErr, ok := errors.AsType[*bdError](err)
+	if !ok {
+		return false
+	}
+	for _, text := range []string{bdErr.EnvelopeError(), bdErr.Stderr} {
+		lower := strings.ToLower(text)
+		for _, needle := range needles {
+			if strings.Contains(lower, needle) {
+				return true
+			}
+		}
 	}
 	return false
+}
+
+func isTableNotFound(err error, table string) bool {
+	return bdErrorContainsAny(err, "table not found: "+strings.ToLower(table))
+}
+
+func isRemoteRefNotFound(err error) bool {
+	return bdErrorContainsAny(err, "branch not found", "ref not found", "invalid ref")
+}
+
+func isCommitNotFound(err error) bool {
+	return bdErrorContainsAny(err, "target commit not found", "commit not found")
 }
 
 // handleSync runs one `bd sync` cycle (pull, conflict check, push) and maps

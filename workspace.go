@@ -111,6 +111,32 @@ func (m *workspaceManager) Do(ctx context.Context, projectID string, fn func(dir
 	return fn(dir)
 }
 
+// Refresh checks the remote for updates regardless of pullInterval and pulls
+// (or re-clones on schema drift) if the remote revision changed or cannot be
+// determined. It reports whether a refresh succeeded so callers can retry
+// lookups against newly pulled commits.
+func (m *workspaceManager) Refresh(ctx context.Context, projectID string) (bool, error) {
+	p := m.project(projectID)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	dir := filepath.Join(m.root, projectID)
+	if _, err := os.Stat(filepath.Join(dir, ".beads")); err != nil {
+		if _, prepErr := m.prepare(ctx, projectID, p); prepErr != nil {
+			return false, prepErr
+		}
+		return true, nil
+	}
+	rev := m.fetchRevision(ctx, projectID)
+	if rev != "" && rev == p.lastRevision {
+		p.lastPull = m.now()
+		return false, nil
+	}
+	updated := m.pullOrReclone(ctx, dir, projectID, rev, p)
+	p.lastPull = m.now()
+	return updated, nil
+}
+
 // prepare must be called with p.mu held.
 func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *projectWorkspace) (string, error) {
 	dir := filepath.Join(m.root, projectID)
@@ -126,7 +152,7 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 			return dir, nil
 		}
 		// A failed pull is not fatal: serve the last known state.
-		m.pullOrReclone(ctx, dir, projectID, rev, p)
+		_ = m.pullOrReclone(ctx, dir, projectID, rev, p)
 		p.lastPull = m.now()
 		return dir, nil
 	case !errors.Is(err, fs.ErrNotExist):
@@ -149,27 +175,29 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 
 // pullOrReclone refreshes an existing workspace with a Dolt pull, falling back
 // to a clean re-clone when local schema drift blocks the pull. Failures are
-// logged and non-fatal so callers can serve the last cached state.
+// logged and non-fatal so callers can serve the last cached state. It reports
+// whether the pull or re-clone succeeded.
 // Must be called with p.mu held.
-func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, rev string, p *projectWorkspace) {
+func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, rev string, p *projectWorkspace) bool {
 	_, pullErr := m.runner.Run(ctx, dir, "dolt", "pull")
 	if pullErr == nil {
 		p.schemaDrift = false
 		p.lastRevision = rev
-		return
+		return true
 	}
 	if !isPullStompedError(pullErr) {
 		slog.WarnContext(ctx, "pull failed; serving cached state", "project", projectID, "error", pullErr)
-		return
+		return false
 	}
 	p.schemaDrift = true
 	slog.WarnContext(ctx, "pull blocked by local schema drift; re-cloning workspace", "project", projectID, "error", pullErr)
 	if recloneErr := m.reclone(ctx, dir, projectID, p); recloneErr != nil {
 		slog.WarnContext(ctx, "re-clone failed; serving cached state", "project", projectID, "error", recloneErr)
-		return
+		return false
 	}
 	p.lastRevision = rev
 	slog.InfoContext(ctx, "workspace refreshed via clean re-clone", "project", projectID)
+	return true
 }
 
 func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string, generation int) error {

@@ -293,3 +293,80 @@ func TestWorkspaceManager_ServerModeInitAndReclone(t *testing.T) {
 		t.Errorf("server-mode drop database calls mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestWorkspaceManager_Refresh(t *testing.T) {
+	tests := []struct {
+		name         string
+		initialRev   string
+		nextRev      string
+		useRevCheck  bool
+		pullErr      error
+		wantUpdated  bool
+		wantPullCall int
+	}{
+		{
+			name:         "skips_pull_when_revision_unchanged",
+			initialRev:   "rev-1",
+			nextRev:      "rev-1",
+			useRevCheck:  true,
+			wantUpdated:  false,
+			wantPullCall: 0,
+		},
+		{
+			name:         "pulls_within_interval_when_revision_changed",
+			initialRev:   "rev-1",
+			nextRev:      "rev-2",
+			useRevCheck:  true,
+			wantUpdated:  true,
+			wantPullCall: 1,
+		},
+		{
+			name:         "returns_false_when_pull_fails",
+			initialRev:   "rev-1",
+			nextRev:      "rev-2",
+			useRevCheck:  true,
+			pullErr:      errors.New("gcs unavailable"),
+			wantUpdated:  false,
+			wantPullCall: 1,
+		},
+		{
+			name:         "pulls_when_revision_check_unconfigured",
+			useRevCheck:  false,
+			wantUpdated:  true,
+			wantPullCall: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{results: map[string]fakeResult{}}
+			if tc.pullErr != nil {
+				runner.results["dolt"] = fakeResult{err: tc.pullErr}
+			}
+			m := newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Hour)
+			now := time.Unix(0, 0)
+			m.now = func() time.Time { return now }
+
+			rev := tc.initialRev
+			if tc.useRevCheck {
+				m.remoteRevision = func(context.Context, string) (string, error) { return rev, nil }
+			}
+
+			if err := m.Do(t.Context(), "proj", func(string) error { return nil }); err != nil {
+				t.Fatalf("initial Do(%q) error = %v", "proj", err)
+			}
+
+			rev = tc.nextRev
+			gotUpdated, err := m.Refresh(t.Context(), "proj")
+			if err != nil {
+				t.Fatalf("Refresh(%q) error = %v", "proj", err)
+			}
+			if gotUpdated != tc.wantUpdated {
+				t.Errorf("Refresh(%q) updated = %v, want %v", "proj", gotUpdated, tc.wantUpdated)
+			}
+			if gotPulls := len(runner.callsTo("dolt")); gotPulls != tc.wantPullCall {
+				t.Errorf("Refresh(%q) pull calls = %d, want %d", "proj", gotPulls, tc.wantPullCall)
+			}
+		})
+	}
+}

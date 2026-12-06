@@ -29,7 +29,7 @@ type execRunner struct {
 
 // Run executes bd with args in dir. JSON output is wrapped in bd's standard
 // envelope ({"data": ..., "schema_version": N}). A non-zero exit is reported
-// as a *bdError carrying stderr for diagnosis.
+// as a *bdError carrying stdout and stderr for diagnosis.
 func (r execRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	if r.timeout > 0 {
 		var cancel context.CancelFunc
@@ -77,6 +77,9 @@ func (e *bdError) Error() string {
 	msg := fmt.Sprintf("bd %s: %v", strings.Join(e.Args, " "), e.Err)
 	if e.Stderr != "" {
 		msg += ": " + e.Stderr
+	}
+	if envErr := strings.TrimSpace(e.EnvelopeError()); envErr != "" && !strings.Contains(e.Stderr, envErr) {
+		msg += ": " + envErr
 	}
 	return msg
 }
