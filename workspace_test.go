@@ -234,3 +234,62 @@ func TestWorkspaceManager_FailedReclonePreservesCache(t *testing.T) {
 		t.Errorf("failed staging dir proj.reclone not cleaned up: %v", err)
 	}
 }
+
+func TestWorkspaceManager_ServerModeInitAndReclone(t *testing.T) {
+	root := t.TempDir()
+	stompedErr := &bdError{
+		Args:     []string{"dolt", "pull"},
+		ExitCode: 1,
+		Stderr:   "Error 1105: error: local changes would be stomped by merge:\n\tevents",
+		Err:      errors.New("exit status 1"),
+	}
+	runner := &fakeRunner{results: map[string]fakeResult{"dolt": {err: stompedErr}}}
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	m.doltServer = &doltServerEndpoint{host: "127.0.0.1", port: 33070}
+	now := time.Unix(0, 0)
+	m.now = func() time.Time { return now }
+
+	rev := "1"
+	m.remoteRevision = func(context.Context, string) (string, error) { return rev, nil }
+
+	if err := m.Do(t.Context(), "knot-discover", func(string) error { return nil }); err != nil {
+		t.Fatalf("initial Do(%q) error = %v", "knot-discover", err)
+	}
+
+	rev = "2"
+	now = now.Add(time.Minute)
+	if err := m.Do(t.Context(), "knot-discover", func(string) error { return nil }); err != nil {
+		t.Fatalf("reclone Do(%q) error = %v", "knot-discover", err)
+	}
+
+	dbGen1 := doltDatabaseName("knot-discover", 1)
+	dbGen2 := doltDatabaseName("knot-discover", 2)
+	wantInits := [][]string{
+		{
+			"init", "--non-interactive", "--skip-agents", "--skip-hooks",
+			"--server", "--external",
+			"--server-host", "127.0.0.1",
+			"--server-port", "33070",
+			"--database", dbGen1,
+			"--remote", "gs://b/knot-discover",
+		},
+		{
+			"init", "--non-interactive", "--skip-agents", "--skip-hooks",
+			"--server", "--external",
+			"--server-host", "127.0.0.1",
+			"--server-port", "33070",
+			"--database", dbGen2,
+			"--remote", "gs://b/knot-discover",
+		},
+	}
+	if diff := cmp.Diff(wantInits, runner.callsTo("init")); diff != "" {
+		t.Errorf("server-mode init calls mismatch (-want +got):\n%s", diff)
+	}
+
+	wantSQL := [][]string{
+		{"sql", "-q", "DROP DATABASE IF EXISTS `" + dbGen1 + "`;"},
+	}
+	if diff := cmp.Diff(wantSQL, runner.callsTo("sql")); diff != "" {
+		t.Errorf("server-mode drop database calls mismatch (-want +got):\n%s", diff)
+	}
+}

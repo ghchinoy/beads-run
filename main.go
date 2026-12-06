@@ -16,6 +16,9 @@
 //	PULL_INTERVAL      minimum time between pulls per project (default 30s)
 //	BD_TIMEOUT         deadline for each bd invocation (default 2m)
 //	PROJECT_CACHE_TTL  how long the GCS project listing is cached (default 1m)
+//	DOLT_MODE          Dolt engine mode: "server" (default, shared local dolt sql-server) or "embedded"
+//	DOLT_SERVER_HOST   optional externally managed dolt sql-server host (skips starting a local server)
+//	DOLT_SERVER_PORT   optional dolt sql-server TCP port (default: ephemeral for managed, 3307 for external)
 package main
 
 import (
@@ -27,6 +30,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -48,6 +52,9 @@ type config struct {
 	port            string
 	workspaceDir    string
 	uiDir           string
+	doltMode        string
+	doltServerHost  string
+	doltServerPort  int
 	pullInterval    time.Duration
 	bdTimeout       time.Duration
 	projectCacheTTL time.Duration
@@ -55,14 +62,26 @@ type config struct {
 
 func configFromEnv() (config, error) {
 	cfg := config{
-		baseURI:      os.Getenv("BASE_GCS_URI"),
-		githubToken:  os.Getenv("GITHUB_TOKEN"),
-		port:         envOr("PORT", "8080"),
-		workspaceDir: envOr("WORKSPACE_DIR", "/tmp/beads-workspaces"),
-		uiDir:        envOr("UI_DIR", "ui/dist"),
+		baseURI:        os.Getenv("BASE_GCS_URI"),
+		githubToken:    os.Getenv("GITHUB_TOKEN"),
+		port:           envOr("PORT", "8080"),
+		workspaceDir:   envOr("WORKSPACE_DIR", "/tmp/beads-workspaces"),
+		uiDir:          envOr("UI_DIR", "ui/dist"),
+		doltMode:       envOr("DOLT_MODE", doltModeServer),
+		doltServerHost: os.Getenv("DOLT_SERVER_HOST"),
 	}
 	if cfg.baseURI == "" {
 		return config{}, errors.New("BASE_GCS_URI is not set")
+	}
+	if cfg.doltMode != doltModeServer && cfg.doltMode != doltModeEmbedded {
+		return config{}, fmt.Errorf("invalid DOLT_MODE=%q (must be %q or %q)", cfg.doltMode, doltModeServer, doltModeEmbedded)
+	}
+	if rawPort := os.Getenv("DOLT_SERVER_PORT"); rawPort != "" {
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port <= 0 || port > 65535 {
+			return config{}, fmt.Errorf("invalid DOLT_SERVER_PORT=%q", rawPort)
+		}
+		cfg.doltServerPort = port
 	}
 	ghRepos, err := parseWatchedGitHubRepos(os.Getenv("GITHUB_REPOS"))
 	if err != nil {
@@ -150,7 +169,19 @@ func run(ctx context.Context, portOverride string) error {
 
 	lister := &gcsProjectLister{client: client, loc: loc}
 	runner := execRunner{binary: "bd", timeout: cfg.bdTimeout}
+	doltEndpoint, cleanupDolt, err := resolveDoltServer(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer cleanupDolt()
+	if doltEndpoint != nil {
+		runner.extraEnv = []string{
+			"BEADS_DOLT_SERVER_HOST=" + doltEndpoint.host,
+			"BEADS_DOLT_SERVER_PORT=" + strconv.Itoa(doltEndpoint.port),
+		}
+	}
 	workspaces := newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval)
+	workspaces.doltServer = doltEndpoint
 	workspaces.remoteRevision = lister.RemoteRevision
 	srv := &server{
 		baseGCSURI: cfg.baseURI,

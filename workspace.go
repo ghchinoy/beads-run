@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,14 +17,14 @@ import (
 // workspaceManager lazily clones federated projects into local bd workspaces
 // and serializes bd access per project.
 //
-// bd's embedded Dolt engine holds a per-database lock, so every bd invocation
-// for a project runs under that project's mutex. Different projects proceed
-// in parallel.
+// Each project runs under its own mutex so concurrent requests cannot race on
+// clone/pull or Dolt database locks. Different projects proceed in parallel.
 type workspaceManager struct {
 	root           string
 	remoteURI      func(projectID string) string
 	remoteRevision func(ctx context.Context, projectID string) (string, error)
 	runner         bdRunner
+	doltServer     *doltServerEndpoint
 	pullInterval   time.Duration
 	now            func() time.Time
 
@@ -37,6 +38,7 @@ type projectWorkspace struct {
 	lastPull     time.Time
 	lastRevision string
 	schemaDrift  bool
+	generation   int
 }
 
 func newWorkspaceManager(root string, remoteURI func(string) string, runner bdRunner, pullInterval time.Duration) *workspaceManager {
@@ -132,9 +134,14 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 	}
 
 	rev := m.fetchRevision(ctx, projectID)
-	if err := m.cloneInto(ctx, dir, projectID); err != nil {
+	gen := p.generation
+	if gen <= 0 {
+		gen = 1
+	}
+	if err := m.cloneInto(ctx, dir, projectID, gen); err != nil {
 		return "", err
 	}
+	p.generation = gen
 	p.lastRevision = rev
 	p.lastPull = m.now()
 	return dir, nil
@@ -157,7 +164,7 @@ func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, re
 	}
 	p.schemaDrift = true
 	slog.WarnContext(ctx, "pull blocked by local schema drift; re-cloning workspace", "project", projectID, "error", pullErr)
-	if recloneErr := m.reclone(ctx, dir, projectID); recloneErr != nil {
+	if recloneErr := m.reclone(ctx, dir, projectID, p); recloneErr != nil {
 		slog.WarnContext(ctx, "re-clone failed; serving cached state", "project", projectID, "error", recloneErr)
 		return
 	}
@@ -165,14 +172,25 @@ func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, re
 	slog.InfoContext(ctx, "workspace refreshed via clean re-clone", "project", projectID)
 }
 
-func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string) error {
+func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string, generation int) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating workspace for %q: %w", projectID, err)
 	}
 	// bd init --remote clones the Dolt database from the bucket and records
 	// it as sync.remote, so later `bd dolt pull` / `bd sync` need no flags.
 	remote := m.remoteURI(projectID)
-	if _, err := m.runner.Run(ctx, dir, "init", "--non-interactive", "--skip-agents", "--remote", remote); err != nil {
+	args := []string{"init", "--non-interactive", "--skip-agents", "--remote", remote}
+	if m.doltServer != nil {
+		args = []string{
+			"init", "--non-interactive", "--skip-agents", "--skip-hooks",
+			"--server", "--external",
+			"--server-host", m.doltServer.host,
+			"--server-port", strconv.Itoa(m.doltServer.port),
+			"--database", doltDatabaseName(projectID, generation),
+			"--remote", remote,
+		}
+	}
+	if _, err := m.runner.Run(ctx, dir, args...); err != nil {
 		// Remove the partial clone so the next request retries from scratch.
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			slog.ErrorContext(ctx, "removing failed workspace", "project", projectID, "error", rmErr)
@@ -184,12 +202,17 @@ func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string)
 
 // reclone stages a fresh clone in a sibling directory and swaps it into dir so
 // a failed clone never destroys the existing cached workspace.
-func (m *workspaceManager) reclone(ctx context.Context, dir, projectID string) error {
+func (m *workspaceManager) reclone(ctx context.Context, dir, projectID string, p *projectWorkspace) error {
 	staging := dir + ".reclone"
 	if err := os.RemoveAll(staging); err != nil {
 		return fmt.Errorf("cleaning staging workspace for %q: %w", projectID, err)
 	}
-	if err := m.cloneInto(ctx, staging, projectID); err != nil {
+	prevGen := p.generation
+	nextGen := prevGen + 1
+	if nextGen <= 1 {
+		nextGen = 2
+	}
+	if err := m.cloneInto(ctx, staging, projectID, nextGen); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -200,6 +223,13 @@ func (m *workspaceManager) reclone(ctx context.Context, dir, projectID string) e
 	}
 	if err := os.Rename(staging, dir); err != nil {
 		return fmt.Errorf("activating re-cloned workspace for %q: %w", projectID, err)
+	}
+	p.generation = nextGen
+	if m.doltServer != nil && prevGen > 0 {
+		oldDB := doltDatabaseName(projectID, prevGen)
+		if _, dropErr := m.runner.Run(ctx, dir, "sql", "-q", fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", oldDB)); dropErr != nil {
+			slog.WarnContext(ctx, "dropping replaced dolt database", "project", projectID, "database", oldDB, "error", dropErr)
+		}
 	}
 	return nil
 }

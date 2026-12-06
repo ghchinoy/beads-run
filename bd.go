@@ -23,6 +23,8 @@ type execRunner struct {
 	binary string
 	// timeout bounds every invocation; zero means no extra deadline.
 	timeout time.Duration
+	// extraEnv appends additional KEY=VALUE environment overrides for bd.
+	extraEnv []string
 }
 
 // Run executes bd with args in dir. JSON output is wrapped in bd's standard
@@ -40,6 +42,7 @@ func (r execRunner) Run(ctx context.Context, dir string, args ...string) ([]byte
 		"BD_JSON_ENVELOPE=1",
 		"BD_NON_INTERACTIVE=1",
 	)
+	cmd.Env = append(cmd.Env, r.extraEnv...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

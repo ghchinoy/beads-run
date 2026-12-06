@@ -4,8 +4,8 @@ ARG GO_VERSION=1.26
 ARG ALPINE_VERSION=3.22
 # bd release; see https://github.com/steveyegge/beads/releases
 ARG BD_VERSION=v1.3.4
-# Dolt CLI; bd shells out to it to clone remotes (bd init --remote).
-ARG DOLT_VERSION=v2.4.0
+# Dolt CLI & sql-server; serves Dolt 1.x and 2.x remotes via shared local sql-server.
+ARG DOLT_VERSION=v2.8.0
 
 # Stage 1: Build the UI.
 FROM node:${NODE_VERSION}-alpine AS ui-builder
