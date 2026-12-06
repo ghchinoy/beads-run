@@ -9,3 +9,7 @@ bin
 ui/node_modules
 ui/dist
 docs
+*_test.go
+scripts/
+.github/
+*.md

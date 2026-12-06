@@ -1,8 +1,8 @@
 # Versions are pinned so builds are reproducible. Bump deliberately.
 ARG NODE_VERSION=24
 ARG GO_VERSION=1.26
-ARG ALPINE_VERSION=3.22
-# bd release; see https://github.com/steveyegge/beads/releases
+ARG DEBIAN_VERSION=bookworm-slim
+# bd release; see https://github.com/gastownhall/beads/releases
 ARG BD_VERSION=v1.3.4
 # Dolt CLI & sql-server; serves Dolt 1.x and 2.x remotes via shared local sql-server.
 ARG DOLT_VERSION=v2.8.0
@@ -16,18 +16,13 @@ RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-# Stage 2: Build the API server and the bd CLI.
+# Stage 2: Build the API server.
 FROM golang:${GO_VERSION}-alpine AS go-builder
-ARG BD_VERSION
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
-# bd's go.mod may require a newer patch toolchain than the base image.
+# go.mod may require a newer patch toolchain than the base image.
 ENV GOTOOLCHAIN=auto
-# CGO is required for bd's embedded Dolt engine. The gms_pure_go tag uses Go's
-# regexp instead of ICU, so no ICU headers or runtime libraries are needed.
-RUN apk upgrade --no-cache && apk add --no-cache gcc g++ musl-dev
-RUN CGO_ENABLED=1 go install -tags gms_pure_go github.com/steveyegge/beads/cmd/bd@${BD_VERSION}
 
 WORKDIR /app
 COPY go.mod go.sum ./
@@ -37,21 +32,42 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
     -o beads-api .
 
-# Stage 3: Runtime image.
-FROM alpine:${ALPINE_VERSION}
+# Stage 3: Runtime image (Debian glibc runs official prebuilt bd linux/amd64 & arm64 binaries).
+FROM debian:${DEBIAN_VERSION}
+ARG TARGETARCH
+ARG BD_VERSION
 ARG DOLT_VERSION
-RUN apk upgrade --no-cache && apk add --no-cache bash ca-certificates curl git libstdc++ libgcc
+
+RUN export DEBIAN_FRONTEND=noninteractive \
+ && apt-get update \
+ && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends ca-certificates curl git \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu \
+ && ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" \
+ && BD_VER="${BD_VERSION#v}" \
+ && TARBALL="beads_${BD_VER}_linux_${ARCH}.tar.gz" \
+ && BASE_URL="https://github.com/gastownhall/beads/releases/download/${BD_VERSION}" \
+ && TMPDIR="$(mktemp -d)" \
+ && curl -fsSL "${BASE_URL}/${TARBALL}" -o "${TMPDIR}/${TARBALL}" \
+ && curl -fsSL "${BASE_URL}/checksums.txt" -o "${TMPDIR}/checksums.txt" \
+ && awk -v f="${TARBALL}" '$2 == f { print; found=1 } END { exit !found }' \
+      "${TMPDIR}/checksums.txt" > "${TMPDIR}/expected.sha256" \
+ && (cd "${TMPDIR}" && sha256sum -c expected.sha256) \
+ && tar -xzf "${TMPDIR}/${TARBALL}" -C "${TMPDIR}" bd \
+ && install -m 0755 "${TMPDIR}/bd" /usr/local/bin/bd \
+ && rm -rf "${TMPDIR}"
 
 RUN curl -fsSL "https://github.com/dolthub/dolt/releases/download/${DOLT_VERSION}/install.sh" | bash
 
-RUN addgroup -S beads \
- && adduser -S -G beads -h /home/beads beads \
+RUN groupadd --system beads \
+ && useradd --system --gid beads --create-home --home-dir /home/beads beads \
  && mkdir -p /app /tmp/beads-workspaces \
  && chown -R beads:beads /app /tmp/beads-workspaces
 
 WORKDIR /app
 COPY --chown=beads:beads --from=go-builder /app/beads-api .
-COPY --from=go-builder /go/bin/bd /usr/local/bin/bd
 COPY --chown=beads:beads --from=ui-builder /ui/dist ./ui/dist
 
 USER beads

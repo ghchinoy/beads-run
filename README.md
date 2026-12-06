@@ -234,9 +234,12 @@ you attach a custom OAuth 2.0 Web Client once:
    Wait ~30–60 seconds for propagation, then open the Cloud Run URL in a browser
    to verify it redirects (`HTTP 302`) to Google Sign-In.
 
-The `Dockerfile` pins Node, Go, Alpine, bd (`BD_VERSION`), and Dolt
-(`DOLT_VERSION`) as build arguments. bd is built with CGO and the
-`gms_pure_go` tag, so it has an embedded Dolt engine and no ICU dependency.
+The `Dockerfile` pins Node, Go, Debian (`DEBIAN_VERSION`), bd (`BD_VERSION`),
+and Dolt (`DOLT_VERSION`) as build arguments. The Debian slim runtime installs
+the official prebuilt `bd` Linux release tarball (verified against
+`checksums.txt`, built upstream with CGO and `gms_pure_go` for no ICU
+dependency) alongside `dolt` for the managed local `dolt sql-server`, avoiding
+slow source compilation of `bd` during container builds.
 
 ## Testing
 
