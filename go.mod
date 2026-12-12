@@ -5,7 +5,7 @@ go 1.26.10
 require (
 	cloud.google.com/go/storage v1.71.1
 	github.com/google/go-cmp v0.7.0
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	google.golang.org/api v0.317.0
 )
 
