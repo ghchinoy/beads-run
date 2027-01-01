@@ -1,6 +1,6 @@
 # Versions are pinned so builds are reproducible. Bump deliberately.
 ARG NODE_VERSION=24
-ARG GO_VERSION=1.26
+ARG GO_VERSION=1.27
 ARG DEBIAN_VERSION=bookworm-slim
 # bd release; see https://github.com/gastownhall/beads/releases
 ARG BD_VERSION=v1.5.1

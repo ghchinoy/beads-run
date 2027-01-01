@@ -4,7 +4,7 @@ Run the API directly on your machine, without a container.
 
 ## Prerequisites
 
-- Go 1.26+, Node 22+
+- Go 1.27+, Node 22+
 - `bd` v1.3.1+ and `dolt` on your `PATH` (`bd` shells out to `dolt` to clone remotes)
 - That `bd` must be built with CGO (`brew install beads` and the release binaries are). A
   `CGO_ENABLED=0` build can't open the embedded Dolt engine, so every clone fails with
