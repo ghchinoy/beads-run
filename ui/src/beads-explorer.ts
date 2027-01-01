@@ -97,6 +97,7 @@ import '@ghchinoy/lustrous-lit/components/lustrous-switch';
 import '@ghchinoy/lustrous-lit/components/lustrous-tabs';
 import '@ghchinoy/lustrous-lit/components/lustrous-text';
 import '@ghchinoy/lustrous-lit/components/lustrous-text-input';
+import '@ghchinoy/lustrous-lit/components/lustrous-tooltip';
 import type { LustrousTextInput } from '@ghchinoy/lustrous-lit/components/lustrous-text-input';
 
 import './beads-board';
@@ -215,8 +216,14 @@ export class BeadsExplorer extends LitElement {
       .spacer {
         flex: 1;
       }
+      .project-controls {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-s);
+        flex-wrap: wrap;
+      }
       .alerts {
-        padding: 0 var(--lustrous-space-xl);
+        padding-inline: var(--lustrous-space-xl);
       }
       .alerts:not(:empty) {
         padding-top: var(--lustrous-space-m);
@@ -246,6 +253,55 @@ export class BeadsExplorer extends LitElement {
         justify-content: space-between;
         gap: var(--lustrous-space-m);
         flex-wrap: wrap;
+      }
+      .view-nav {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-m);
+        flex-wrap: wrap;
+      }
+      .view-controls {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-m);
+        flex-wrap: wrap;
+      }
+      .refresh-cluster {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-xs);
+      }
+      .control-divider {
+        width: 0;
+        height: 20px;
+        border-inline-start: 1px solid var(--lustrous-color-on-surface-low);
+      }
+      lustrous-tooltip {
+        --lustrous-tooltip-max-width: 240px;
+      }
+      @media (max-width: 768px) {
+        header.topbar {
+          padding: var(--lustrous-space-s) var(--lustrous-space-m);
+          gap: var(--lustrous-space-s);
+        }
+        .alerts {
+          padding-inline: var(--lustrous-space-m);
+        }
+        .main-pane {
+          padding: var(--lustrous-space-m);
+          gap: var(--lustrous-space-s);
+        }
+        .view-header {
+          gap: var(--lustrous-space-s);
+        }
+        .view-controls {
+          width: 100%;
+          justify-content: space-between;
+          gap: var(--lustrous-space-s);
+        }
+        .control-divider {
+          display: none;
+        }
       }
       .view-surface {
         flex: 1;
@@ -685,13 +741,14 @@ export class BeadsExplorer extends LitElement {
   }
 
   private async onSync() {
+    if (!this.projectId) return;
     this.syncing = true;
     this.notice = '';
     try {
       await syncProject(this.projectId);
       this.notice = isGitHubProjectId(this.projectId)
-        ? 'Refreshed .beads/issues.jsonl from GitHub.'
-        : 'Synced with remote.';
+        ? 'Pulled latest .beads/issues.jsonl from GitHub.'
+        : 'Synced project with GCS Dolt remote.';
       await this.loadIssues(true);
     } catch (e) {
       if (isSchemaApiError(e)) {
@@ -1053,8 +1110,24 @@ export class BeadsExplorer extends LitElement {
     const panelOpen = Boolean(this.selectedId);
     const panelMode = this.viewport.isShellMobile ? 'takeover' : 'split';
     const cadenceLabel = CADENCES.find((c) => c.ms === this.refreshCadence)?.label ?? 'Auto-refresh';
+    const cadenceButtonLabel = this.refreshCadence > 0 ? cadenceLabel : 'Auto: Off';
     const isGitHub = isGitHubProjectId(this.projectId);
     const projectLabel = this.projectId ? formatProjectLabel(this.projectId) : 'Select project';
+    const syncLabel = this.syncing
+      ? isGitHub
+        ? 'Pulling…'
+        : 'Syncing…'
+      : isGitHub
+        ? 'Pull GitHub'
+        : 'Sync remote';
+    const syncTooltip = !this.projectId
+      ? 'Select a project to sync with its remote source'
+      : isGitHub
+        ? 'Bypass cache and pull the latest .beads/issues.jsonl from GitHub'
+        : 'Run remote Dolt sync (pull, recompute blocked flags, and push to GCS)';
+    const refreshTooltip = !this.projectId
+      ? 'Select a project to reload its issues'
+      : 'Reload the current view from the server without running a remote sync';
 
     return html`
       <header class="topbar">
@@ -1066,71 +1139,67 @@ export class BeadsExplorer extends LitElement {
           ${this.appVersion ? html`<span class="brand-version">${this.appVersion}</span>` : nothing}
         </div>
 
-        <lustrous-menu width="max-content" max-height="available" .items=${this.projectMenuItems()}>
-          <lustrous-button
-            slot="trigger"
-            variant="tonal"
-            size="s"
-            icon=${isGitHub ? 'code' : this.projectId ? 'database' : 'folderOpen'}
-            trailing-icon="chevronDown"
-          >
-            ${projectLabel}
-          </lustrous-button>
-        </lustrous-menu>
+        <div class="project-controls" role="group" aria-label="Project source">
+          <lustrous-menu label="Select project" width="max-content" max-height="available" .items=${this.projectMenuItems()}>
+            <lustrous-button
+              slot="trigger"
+              variant="tonal"
+              size="s"
+              icon=${isGitHub ? 'code' : this.projectId ? 'database' : 'folderOpen'}
+              trailing-icon="chevronDown"
+              aria-label=${this.projectId ? `Project: ${projectLabel}` : 'Select project'}
+            >
+              ${projectLabel}
+            </lustrous-button>
+          </lustrous-menu>
 
-        ${isGitHub
-          ? html`
-              <lustrous-badge tone="accent">GitHub</lustrous-badge>
-              <lustrous-button
-                variant="on-surface"
-                size="s"
-                icon=${hasGitHubToken(this.projectId) ? 'verifiedUser' : 'lock'}
-                @click=${() => this.openGitHubDialog(this.projectId)}
-              >
-                ${hasGitHubToken(this.projectId) ? 'Token active' : 'Set token…'}
-              </lustrous-button>
-            `
-          : nothing}
+          ${isGitHub
+            ? html`
+                <lustrous-badge tone="accent">GitHub</lustrous-badge>
+                <lustrous-tooltip
+                  side="bottom"
+                  content=${hasGitHubToken(this.projectId)
+                    ? 'Manage Personal Access Token for this GitHub repository'
+                    : 'Set a Personal Access Token for private GitHub repositories'}
+                >
+                  <lustrous-button
+                    variant="on-surface"
+                    size="s"
+                    icon=${hasGitHubToken(this.projectId) ? 'verifiedUser' : 'lock'}
+                    @click=${() => this.openGitHubDialog(this.projectId)}
+                  >
+                    ${hasGitHubToken(this.projectId) ? 'Token active' : 'Set token…'}
+                  </lustrous-button>
+                </lustrous-tooltip>
+              `
+            : nothing}
 
-        <lustrous-button
-          variant="on-surface"
-          size="s"
-          icon="refresh"
-          ?disabled=${!this.projectId || this.loading}
-          @click=${() => this.loadIssues()}
-        >
-          Refresh
-        </lustrous-button>
-
-        <lustrous-switch ?checked=${this.showAll} @lustrous-change=${this.onShowAllChange}>
-          Include closed
-        </lustrous-switch>
+          <lustrous-tooltip side="bottom" content=${syncTooltip}>
+            <lustrous-button
+              variant="outline"
+              size="s"
+              icon="sync"
+              title=${!this.projectId || this.syncing || this.loading ? syncTooltip : nothing}
+              aria-label=${syncLabel}
+              aria-busy=${this.syncing ? 'true' : 'false'}
+              ?disabled=${!this.projectId || this.syncing || this.loading}
+              @click=${this.onSync}
+            >
+              ${syncLabel}
+            </lustrous-button>
+          </lustrous-tooltip>
+        </div>
 
         <span class="spacer"></span>
 
-        <lustrous-button
-          variant="tonal"
-          size="s"
-          icon="sync"
-          ?disabled=${!this.projectId || this.syncing}
-          @click=${this.onSync}
-        >
-          ${this.syncing ? 'Syncing…' : isGitHub ? 'Pull GitHub' : 'Sync'}
-        </lustrous-button>
-
-        <lustrous-menu .items=${this.cadenceMenuItems()}>
-          <lustrous-button slot="trigger" variant="on-surface" size="s" icon="clock" trailing-icon="chevronDown">
-            ${cadenceLabel}
-          </lustrous-button>
-        </lustrous-menu>
-
-        <lustrous-menu .items=${this.themeMenuItems()}>
+        <lustrous-menu label="Appearance" .items=${this.themeMenuItems()}>
           <lustrous-icon-button
             slot="trigger"
             variant="on-surface"
             size="s"
             icon="contrast"
-            aria-label="Theme settings"
+            title="Appearance settings"
+            aria-label="Appearance settings"
           ></lustrous-icon-button>
         </lustrous-menu>
       </header>
@@ -1179,15 +1248,56 @@ export class BeadsExplorer extends LitElement {
       <div class="workspace ${panelOpen ? panelMode : ''}">
         <main class="main-pane">
           <div class="view-header">
-            <lustrous-tabs
-              label="Project views"
-              .tabs=${VIEW_TABS}
-              .value=${this.view}
-              @lustrous-change=${this.onTabChange}
-            ></lustrous-tabs>
-            ${this.projectId && this.issues.length
-              ? html`<lustrous-badge tone="default">${this.issues.length} issues</lustrous-badge>`
-              : nothing}
+            <div class="view-nav">
+              <lustrous-tabs
+                label="Project views"
+                .tabs=${VIEW_TABS}
+                .value=${this.view}
+                @lustrous-change=${this.onTabChange}
+              ></lustrous-tabs>
+              ${this.projectId && this.issues.length
+                ? html`<lustrous-badge tone="default">${this.issues.length} issues</lustrous-badge>`
+                : nothing}
+            </div>
+
+            <div class="view-controls" role="group" aria-label="View controls">
+              <lustrous-switch ?checked=${this.showAll} @lustrous-change=${this.onShowAllChange}>
+                Include closed
+              </lustrous-switch>
+
+              <span class="control-divider" aria-hidden="true"></span>
+
+              <div class="refresh-cluster" role="group" aria-label="View refresh">
+                <lustrous-tooltip side="bottom" content=${refreshTooltip}>
+                  <lustrous-button
+                    variant="on-surface"
+                    size="s"
+                    icon="refresh"
+                    title=${!this.projectId || this.loading || this.syncing ? refreshTooltip : nothing}
+                    aria-label=${this.loading ? 'Refreshing view' : 'Refresh view'}
+                    aria-busy=${this.loading ? 'true' : 'false'}
+                    ?disabled=${!this.projectId || this.loading || this.syncing}
+                    @click=${() => this.loadIssues()}
+                  >
+                    ${this.loading ? 'Refreshing…' : 'Refresh'}
+                  </lustrous-button>
+                </lustrous-tooltip>
+
+                <lustrous-menu label="Auto-refresh interval" .items=${this.cadenceMenuItems()}>
+                  <lustrous-button
+                    slot="trigger"
+                    variant="on-surface"
+                    size="s"
+                    icon="clock"
+                    trailing-icon="chevronDown"
+                    title="Auto-refresh interval for reloading the current view"
+                    aria-label=${`Auto-refresh interval: ${cadenceLabel}`}
+                  >
+                    ${cadenceButtonLabel}
+                  </lustrous-button>
+                </lustrous-menu>
+              </div>
+            </div>
           </div>
           <div class="view-surface">${this.renderActiveView()}</div>
         </main>
