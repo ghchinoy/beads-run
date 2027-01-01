@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/ghchinoy/beads-run/compare/v0.4.0...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **bd:** upgrade to bd v1.5.1 (schema v75) and Dolt v2.9.1 (beads-run-4h7) ([8e8c387](https://github.com/ghchinoy/beads-run/commit/8e8c387f41a8dd00c31c206e297be2f94af318ea))
+
 ## [0.4.0](https://github.com/ghchinoy/beads-run/compare/v0.3.0...v0.4.0) (2027-01-01)
 
 
