@@ -99,17 +99,78 @@ interface Envelope<T> {
   schema_version?: number;
 }
 
+/** Machine-readable error codes returned by beads-run for actionable failures. */
+export type SchemaErrorCode = 'schema_migration_required' | 'schema_version_mismatch';
+
+/** Structured HTTP error returned by the beads-run API. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  readonly code?: string;
+  readonly hint?: string;
+  readonly remediation?: string;
+
+  constructor(
+    message: string,
+    options: {
+      status: number;
+      detail: string;
+      code?: string;
+      hint?: string;
+      remediation?: string;
+    },
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = options.status;
+    this.detail = options.detail;
+    this.code = options.code;
+    this.hint = options.hint;
+    this.remediation = options.remediation;
+  }
+}
+
+export function isSchemaApiError(err: unknown): err is ApiError {
+  return (
+    err instanceof ApiError &&
+    (err.code === 'schema_migration_required' || err.code === 'schema_version_mismatch')
+  );
+}
+
+/** Formats an API or generic error into a concise human-readable message. */
+export function formatApiError(err: unknown): string {
+  if (isSchemaApiError(err)) {
+    const parts = [err.detail];
+    if (err.hint) parts.push(err.hint);
+    if (err.remediation) parts.push(`Remediation: ${err.remediation}`);
+    return parts.join(' ');
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 async function getJSONWithResponse<T>(path: string, init?: RequestInit): Promise<{ data: T; response: Response }> {
   const response = await fetch(path, init);
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
+    let detail = response.statusText || `HTTP ${response.status}`;
+    let code: string | undefined;
+    let hint: string | undefined;
+    let remediation: string | undefined;
     try {
       const body = await response.json();
-      if (body?.error) message = `${response.status}: ${body.error}`;
+      if (typeof body?.error === 'string' && body.error) {
+        detail = body.error;
+        message = `${response.status}: ${body.error}`;
+      }
+      if (typeof body?.code === 'string' && body.code) code = body.code;
+      if (typeof body?.hint === 'string' && body.hint) hint = body.hint;
+      if (typeof body?.remediation === 'string' && body.remediation) {
+        remediation = body.remediation;
+      }
     } catch {
       // Non-JSON error body; keep the status line.
     }
-    throw new Error(message);
+    throw new ApiError(message, { status: response.status, detail, code, hint, remediation });
   }
   return { data: (await response.json()) as T, response };
 }

@@ -19,7 +19,7 @@ import {
 import { CanvasRenderer } from 'echarts/renderers';
 import type { CustomSeriesRenderItemAPI, CustomSeriesRenderItemParams } from 'echarts/types/dist/shared';
 
-import { fetchEpics, fetchIssues, type EpicStatus, type ListedIssue } from './api';
+import { fetchEpics, fetchIssues, formatApiError, type EpicStatus, type ListedIssue } from './api';
 import { IssueSelectEvent, statusColor, statusLabel } from './presentation';
 
 echarts.use([
@@ -172,7 +172,7 @@ export class BeadsTimeline extends LitElement {
       this.issues = issues;
       this.error = '';
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = formatApiError(e);
     }
   }
 

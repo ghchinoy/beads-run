@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -496,4 +497,219 @@ func (f *fakeRunner) callsTo(sub string) [][]string {
 		}
 	}
 	return got
+}
+
+func TestServerSchemaErrorResponses(t *testing.T) {
+	const (
+		secretBucket = "gs://secret-bucket/base/proj"
+		secretPath   = "/tmp/secret-workspace/proj/.beads"
+	)
+
+	tests := []struct {
+		name            string
+		method          string
+		path            string
+		results         map[string]fakeResult
+		wantStatus      int
+		wantCode        string
+		wantErrorSubstr string
+		wantHasGuidance bool
+	}{
+		{
+			name:   "schema_migration_required_on_clone",
+			method: http.MethodGet,
+			path:   "/api/projects/proj/issues",
+			results: map[string]fakeResult{
+				"init": {
+					err: &bdError{
+						Args:   []string{"init", "--remote", secretBucket},
+						Stderr: "Error: refusing to auto-apply 2 pending schema migrations at " + secretPath,
+						Err:    errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus:      http.StatusConflict,
+			wantCode:        errCodeSchemaMigrationRequired,
+			wantErrorSubstr: "schema migration",
+			wantHasGuidance: true,
+		},
+		{
+			name:   "schema_version_mismatch_on_list",
+			method: http.MethodGet,
+			path:   "/api/projects/proj/issues",
+			results: map[string]fakeResult{
+				"list": {
+					err: &bdError{
+						Args:   []string{"list", "--json"},
+						Stderr: "Error 1105: table has unknown fields in " + secretBucket + " (" + secretPath + ")",
+						Err:    errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus:      http.StatusServiceUnavailable,
+			wantCode:        errCodeSchemaVersionMismatch,
+			wantErrorSubstr: "newer bd or Dolt schema",
+			wantHasGuidance: true,
+		},
+		{
+			name:   "schema_version_mismatch_on_show_not_404",
+			method: http.MethodGet,
+			path:   "/api/projects/proj/issues/proj-1",
+			results: map[string]fakeResult{
+				"show": {
+					err: &bdError{
+						Args:   []string{"show", "--json", "--", "proj-1"},
+						Stdout: []byte(`{"data":{"error":"table issues does not have column 'new_col' in ` + secretPath + `"}}`),
+						Err:    errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus:      http.StatusServiceUnavailable,
+			wantCode:        errCodeSchemaVersionMismatch,
+			wantErrorSubstr: "newer bd or Dolt schema",
+			wantHasGuidance: true,
+		},
+		{
+			name:   "schema_migration_required_on_sync",
+			method: http.MethodPost,
+			path:   "/api/projects/proj/sync",
+			results: map[string]fakeResult{
+				"sync": {
+					err: &bdError{
+						Args:     []string{"sync", "--json"},
+						ExitCode: 1,
+						Stderr:   "refusing to auto-apply 1 pending schema migration for " + secretBucket,
+						Err:      errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus:      http.StatusConflict,
+			wantCode:        errCodeSchemaMigrationRequired,
+			wantErrorSubstr: "schema migration",
+			wantHasGuidance: true,
+		},
+		{
+			name:   "timeout_returns_504",
+			method: http.MethodGet,
+			path:   "/api/projects/proj/issues",
+			results: map[string]fakeResult{
+				"list": {
+					err: &bdError{
+						Args:   []string{"list", "--json"},
+						Stderr: "timed out reading " + secretPath,
+						Err:    context.DeadlineExceeded,
+					},
+				},
+			},
+			wantStatus:      http.StatusGatewayTimeout,
+			wantErrorSubstr: "bd command timed out",
+		},
+		{
+			name:   "generic_failure_returns_500",
+			method: http.MethodGet,
+			path:   "/api/projects/proj/issues",
+			results: map[string]fakeResult{
+				"list": {
+					err: &bdError{
+						Args:   []string{"list", "--json"},
+						Stderr: "unexpected failure in " + secretBucket + " " + secretPath,
+						Err:    errors.New("exit status 1"),
+					},
+				},
+			},
+			wantStatus:      http.StatusInternalServerError,
+			wantErrorSubstr: "bd command failed",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{results: tc.results}
+			handler := newTestServer(t, runner).routes()
+
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			gotBody := rec.Body.String()
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("%s %s status = %d, want %d (body %q)", tc.method, tc.path, rec.Code, tc.wantStatus, gotBody)
+			}
+			if strings.Contains(gotBody, "secret-bucket") || strings.Contains(gotBody, "secret-workspace") {
+				t.Errorf("%s %s response leaked internal path or bucket: %s", tc.method, tc.path, gotBody)
+			}
+
+			var payload struct {
+				Error       string `json:"error"`
+				Code        string `json:"code"`
+				Hint        string `json:"hint"`
+				Remediation string `json:"remediation"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("unmarshaling error response %q: %v", gotBody, err)
+			}
+			if !strings.Contains(payload.Error, tc.wantErrorSubstr) {
+				t.Errorf("payload.Error = %q, want substring %q", payload.Error, tc.wantErrorSubstr)
+			}
+			if payload.Code != tc.wantCode {
+				t.Errorf("payload.Code = %q, want %q", payload.Code, tc.wantCode)
+			}
+			if tc.wantHasGuidance {
+				if payload.Hint == "" {
+					t.Errorf("payload.Hint is empty, want non-empty guidance")
+				}
+				if payload.Remediation == "" {
+					t.Errorf("payload.Remediation is empty, want non-empty remediation")
+				}
+			}
+		})
+	}
+}
+
+func TestHandleSummary_SchemaErrorCode(t *testing.T) {
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {
+				err: &bdError{
+					Args:   []string{"list", "--all", "--limit", "0", "--brief", "--json"},
+					Stderr: "refusing to auto-apply 2 pending schema migrations in gs://secret-bucket/proj",
+					Err:    errors.New("exit status 1"),
+				},
+			},
+		},
+	}
+	srv := newTestServer(t, runner)
+	// Pre-create cached workspace marker so summarizeGCSProject queries bd list.
+	if err := os.MkdirAll(filepath.Join(srv.workspaces.root, "proj", ".beads"), 0o755); err != nil {
+		t.Fatalf("creating cached workspace dir: %v", err)
+	}
+	handler := srv.routes()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/summary", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/summary status = %d, want 200 (body %q)", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "secret-bucket") {
+		t.Errorf("GET /api/summary leaked internal bucket URI: %s", rec.Body.String())
+	}
+
+	var resp struct {
+		Projects []projectSummaryEntry `json:"projects"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshaling /api/summary: %v", err)
+	}
+	if len(resp.Projects) != 1 {
+		t.Fatalf("len(projects) = %d, want 1", len(resp.Projects))
+	}
+	got := resp.Projects[0]
+	if got.ErrorCode != errCodeSchemaMigrationRequired {
+		t.Errorf("project.ErrorCode = %q, want %q", got.ErrorCode, errCodeSchemaMigrationRequired)
+	}
+	if !strings.Contains(got.Error, "schema migration") {
+		t.Errorf("project.Error = %q, want substring %q", got.Error, "schema migration")
+	}
 }

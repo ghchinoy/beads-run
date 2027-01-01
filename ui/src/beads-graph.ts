@@ -39,7 +39,7 @@ import '@ghchinoy/lustrous-lit/components/lustrous-text';
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from 'cytoscape';
 import elk from 'cytoscape-elk';
 
-import { fetchGraph, fetchTimeline, type IssueGraph, type ProjectCommit, type ProjectTimeline } from './api';
+import { fetchGraph, fetchTimeline, formatApiError, type IssueGraph, type ProjectCommit, type ProjectTimeline } from './api';
 import { IssueSelectEvent, STATUS_COLORS, formatDate, statusColor, statusLabel } from './presentation';
 
 cytoscape.use(elk);
@@ -364,7 +364,7 @@ export class BeadsGraph extends LitElement {
       this.empty = graph.nodes.length === 0;
       this.render_(graph, reset);
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = formatApiError(e);
     }
   }
 
@@ -383,7 +383,7 @@ export class BeadsGraph extends LitElement {
       this.render_(graph, false);
     } catch (e) {
       if (reqId === this.activeRequest) {
-        this.error = e instanceof Error ? e.message : String(e);
+        this.error = formatApiError(e);
       }
     }
   }

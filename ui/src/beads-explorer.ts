@@ -46,7 +46,9 @@ import {
   settingsAlt,
   sync,
   target,
+  terminal,
   verifiedUser,
+  warning,
 } from '@ghchinoy/lustrous-lit/icons';
 
 registerLustrousIcons({
@@ -76,7 +78,9 @@ registerLustrousIcons({
   settingsAlt,
   sync,
   target,
+  terminal,
   verifiedUser,
+  warning,
 });
 
 import '@ghchinoy/lustrous-lit/components/lustrous-badge';
@@ -114,13 +118,16 @@ import {
   fetchProjectCatalog,
   fetchProjectIssues,
   fetchServiceInfo,
+  formatApiError,
   formatProjectLabel,
   getGitHubTokenEntry,
   hasGitHubToken,
   isGitHubProjectId,
+  isSchemaApiError,
   parseGitHubInput,
   setGitHubTokenForProject,
   syncProject,
+  type ApiError,
   type IssueDetails,
   type ListedIssue,
   type ServiceInfo,
@@ -278,6 +285,75 @@ export class BeadsExplorer extends LitElement {
         user-select: all;
         color: var(--lustrous-color-on-surface);
       }
+      .schema-gate {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        padding: var(--lustrous-space-l);
+      }
+      .schema-gate-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lustrous-space-m);
+        width: 100%;
+        max-width: 680px;
+        padding: var(--lustrous-space-xl);
+        border: 1px solid var(--lustrous-color-warning);
+        border-radius: var(--lustrous-radius-xl);
+        background: var(--lustrous-color-background);
+      }
+      .schema-gate-card.mismatch {
+        border-color: var(--lustrous-color-error);
+      }
+      .schema-gate-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lustrous-space-s);
+        flex-wrap: wrap;
+      }
+      .schema-gate-title {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-s);
+        color: var(--lustrous-color-on-surface);
+      }
+      .schema-remediation {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lustrous-space-s);
+        padding: var(--lustrous-space-m);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        border-radius: var(--lustrous-radius-l);
+        background: var(--lustrous-color-surface);
+      }
+      .schema-remediation-label {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-xs);
+        color: var(--lustrous-text-muted);
+        ${lustrousType('body-small-emphasized')}
+      }
+      .schema-cmd {
+        margin: 0;
+        padding: var(--lustrous-space-s) var(--lustrous-space-m);
+        border-radius: var(--lustrous-radius-m);
+        background: var(--lustrous-color-background);
+        font-family: var(--lustrous-font-code);
+        ${lustrousType('body-small')}
+        color: var(--lustrous-color-on-surface);
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: all;
+      }
+      .schema-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-s);
+        flex-wrap: wrap;
+      }
       .skeleton-stack {
         display: flex;
         flex-direction: column;
@@ -307,6 +383,8 @@ export class BeadsExplorer extends LitElement {
   @state() private detailsLoading = false;
   @state() private syncing = false;
   @state() private error = '';
+  @state() private schemaError: ApiError | null = null;
+  @state() private copiedRemediation = false;
   @state() private notice = '';
   @state() private schemaDrift = false;
   @state() private schemaDriftDismissedFor = '';
@@ -429,6 +507,7 @@ export class BeadsExplorer extends LitElement {
       this.selectedId = '';
       this.selected = null;
       this.error = '';
+      this.schemaError = null;
       this.writeURL();
     }
   }
@@ -507,8 +586,15 @@ export class BeadsExplorer extends LitElement {
       }
       this.refreshKey++;
       this.error = '';
+      this.schemaError = null;
     } catch (e) {
-      this.error = `Failed to load issues: ${errorMessage(e)}`;
+      if (isSchemaApiError(e)) {
+        this.schemaError = e;
+        this.error = '';
+      } else {
+        this.schemaError = null;
+        this.error = `Failed to load issues: ${errorMessage(e)}`;
+      }
     } finally {
       this.loading = false;
     }
@@ -523,7 +609,12 @@ export class BeadsExplorer extends LitElement {
     } catch (e) {
       if (issueId === this.selectedId) {
         this.selected = null;
-        this.error = `Failed to load ${issueId}: ${errorMessage(e)}`;
+        if (isSchemaApiError(e)) {
+          this.schemaError = e;
+          this.error = '';
+        } else {
+          this.error = `Failed to load ${issueId}: ${errorMessage(e)}`;
+        }
       }
     } finally {
       this.detailsLoading = false;
@@ -548,6 +639,8 @@ export class BeadsExplorer extends LitElement {
     this.projectId = projectId;
     this.issues = [];
     this.schemaDrift = false;
+    this.error = '';
+    this.schemaError = null;
     this.selectedId = '';
     this.selected = null;
     this.boardFilter = { ...EMPTY_BOARD_FILTER };
@@ -601,7 +694,12 @@ export class BeadsExplorer extends LitElement {
         : 'Synced with remote.';
       await this.loadIssues(true);
     } catch (e) {
-      this.error = `Sync failed: ${errorMessage(e)}`;
+      if (isSchemaApiError(e)) {
+        this.schemaError = e;
+        this.error = '';
+      } else {
+        this.error = `Sync failed: ${errorMessage(e)}`;
+      }
     } finally {
       this.syncing = false;
     }
@@ -736,6 +834,87 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
+  private async copyRemediationCommand(cmd: string) {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      this.copiedRemediation = true;
+      window.setTimeout(() => {
+        this.copiedRemediation = false;
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable; command text remains selectable.
+    }
+  }
+
+  private renderSchemaErrorCard(err: ApiError) {
+    const isMigration = err.code === 'schema_migration_required';
+    const heading = isMigration ? 'Schema migration required' : 'Schema version mismatch';
+    const badgeTone = isMigration ? 'warning' : 'error';
+
+    return html`
+      <div class="schema-gate" role="alert">
+        <section class="schema-gate-card ${isMigration ? '' : 'mismatch'}" aria-labelledby="schema-gate-heading">
+          <div class="schema-gate-header">
+            <div class="schema-gate-title">
+              ${renderIcon('warning', 'm')}
+              <lustrous-text id="schema-gate-heading" variant="headline-small" heading="2">
+                ${heading}
+              </lustrous-text>
+            </div>
+            <lustrous-badge tone=${badgeTone} icon="database">${err.code}</lustrous-badge>
+          </div>
+
+          <lustrous-text variant="body-medium">${err.detail}</lustrous-text>
+
+          ${err.hint ? html`<lustrous-text variant="body-small" muted>${err.hint}</lustrous-text>` : nothing}
+
+          ${err.remediation
+            ? html`
+                <div class="schema-remediation">
+                  <div class="schema-remediation-label">
+                    ${renderIcon('terminal', 's')}
+                    <span>${isMigration ? 'Run from the project checkout' : 'Remediation guidance'}</span>
+                  </div>
+                  <pre class="schema-cmd"><code>${err.remediation}</code></pre>
+                  <div class="schema-actions">
+                    <lustrous-button
+                      variant="tonal"
+                      size="s"
+                      icon=${this.copiedRemediation ? 'check' : 'copy'}
+                      @click=${() => this.copyRemediationCommand(err.remediation!)}
+                    >
+                      ${this.copiedRemediation ? 'Copied' : 'Copy command'}
+                    </lustrous-button>
+                    <lustrous-button
+                      variant="on-surface"
+                      size="s"
+                      icon="refresh"
+                      ?disabled=${this.loading}
+                      @click=${() => this.loadIssues()}
+                    >
+                      Retry
+                    </lustrous-button>
+                  </div>
+                </div>
+              `
+            : html`
+                <div class="schema-actions">
+                  <lustrous-button
+                    variant="tonal"
+                    size="s"
+                    icon="refresh"
+                    ?disabled=${this.loading}
+                    @click=${() => this.loadIssues()}
+                  >
+                    Retry
+                  </lustrous-button>
+                </div>
+              `}
+        </section>
+      </div>
+    `;
+  }
+
   private renderSkeleton() {
     return html`
       <div class="skeleton-stack" aria-busy="true" aria-label="Loading">
@@ -762,6 +941,9 @@ export class BeadsExplorer extends LitElement {
     }
     if (this.loading && !this.issues.length) {
       return this.renderSkeleton();
+    }
+    if (!this.issues.length && this.schemaError) {
+      return this.renderSchemaErrorCard(this.schemaError);
     }
     if (!this.issues.length && this.error && isGitHubProjectId(this.projectId)) {
       const isRecent = this.recentGithubProjects.includes(this.projectId);
@@ -961,6 +1143,17 @@ export class BeadsExplorer extends LitElement {
               description=${this.error}
               dismissible
               @lustrous-close-request=${() => (this.error = '')}
+            ></lustrous-banner>`
+          : nothing}
+        ${this.schemaError && this.issues.length > 0
+          ? html`<lustrous-banner
+              variant=${this.schemaError.code === 'schema_migration_required' ? 'warning' : 'error'}
+              heading=${this.schemaError.code === 'schema_migration_required'
+                ? 'Schema migration required'
+                : 'Schema version mismatch'}
+              description=${formatApiError(this.schemaError)}
+              dismissible
+              @lustrous-close-request=${() => (this.schemaError = null)}
             ></lustrous-banner>`
           : nothing}
         ${this.notice

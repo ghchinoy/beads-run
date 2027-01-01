@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -106,6 +107,95 @@ const (
 	syncExitRetry     = 3 // Push race or busy writer; retry later.
 	syncExitStuckWork = 4 // Dirty working set needs an operator.
 )
+
+// Error codes returned in structured JSON error responses for actionable
+// bd schema failures.
+const (
+	errCodeSchemaMigrationRequired = "schema_migration_required"
+	errCodeSchemaVersionMismatch   = "schema_version_mismatch"
+)
+
+// bdFailureInfo describes an actionable, client-safe HTTP error payload
+// derived from a failed bd invocation. None of its fields echo raw stderr,
+// bucket URIs, or local workspace paths.
+type bdFailureInfo struct {
+	Status      int    `json:"-"`
+	Error       string `json:"error"`
+	Code        string `json:"code"`
+	Hint        string `json:"hint"`
+	Remediation string `json:"remediation"`
+}
+
+// classifyBdSchemaError inspects err (including *bdError stderr, JSON envelope
+// error, and error string) for known bd/Dolt schema failures.
+//
+// Semantics:
+//   - schema_migration_required -> 409 Conflict: remote database state requires
+//     an operator to apply pending migrations before beads-run can serve it.
+//   - schema_version_mismatch -> 503 Service Unavailable: this beads-run
+//     instance's bd/Dolt version cannot read the remote's newer schema format.
+func classifyBdSchemaError(err error) (bdFailureInfo, bool) {
+	if err == nil {
+		return bdFailureInfo{}, false
+	}
+	texts := bdErrorTexts(err)
+	if containsAnyFold(texts,
+		"refusing to auto-apply",
+		"pending schema migration",
+	) {
+		return bdFailureInfo{
+			Status:      http.StatusConflict,
+			Error:       "Project database requires a schema migration before Beads Explorer can serve it.",
+			Code:        errCodeSchemaMigrationRequired,
+			Hint:        "bd refuses to auto-apply pending schema migrations on remote-backed databases. Run the migration once from the project's owning checkout and push to the federated remote.",
+			Remediation: "bd migrate schema --force && bd migrate --force && bd dolt push --no-adopt",
+		}, true
+	}
+	if containsAnyFold(texts,
+		"schema skew",
+		"does not have column",
+		"table has unknown fields",
+		"newer than this version of bd",
+		"database is newer",
+		"client behind",
+		"schema version",
+	) {
+		return bdFailureInfo{
+			Status:      http.StatusServiceUnavailable,
+			Error:       "Project database uses a newer bd or Dolt schema than this Beads Run instance supports.",
+			Code:        errCodeSchemaVersionMismatch,
+			Hint:        "The remote database was written by a newer version of bd or Dolt. Upgrade the Beads Run service to a matching bd/Dolt release to read this project.",
+			Remediation: "bd version && dolt version",
+		}, true
+	}
+	return bdFailureInfo{}, false
+}
+
+func bdErrorTexts(err error) []string {
+	var texts []string
+	if bdErr, ok := errors.AsType[*bdError](err); ok {
+		if bdErr.Stderr != "" {
+			texts = append(texts, bdErr.Stderr)
+		}
+		if envErr := bdErr.EnvelopeError(); envErr != "" {
+			texts = append(texts, envErr)
+		}
+	}
+	texts = append(texts, err.Error())
+	return texts
+}
+
+func containsAnyFold(texts []string, needles ...string) bool {
+	for _, text := range texts {
+		lower := strings.ToLower(text)
+		for _, needle := range needles {
+			if strings.Contains(lower, needle) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // issueDependency mirrors one entry of an issue's "dependencies" array in
 // `bd list --json` output.

@@ -133,6 +133,7 @@ type projectSummaryEntry struct {
 	SchemaDrift  bool   `json:"schema_drift,omitempty"`
 	LastSyncedAt string `json:"last_synced_at,omitempty"`
 	Error        string `json:"error,omitempty"`
+	ErrorCode    string `json:"error_code,omitempty"`
 }
 
 func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +212,11 @@ func (s *server) summarizeGCSProject(ctx context.Context, projectID string) proj
 	out, runErr := s.run(ctx, projectID, "list", "--all", "--limit", "0", "--brief", "--json")
 	if runErr != nil {
 		slog.WarnContext(ctx, "summary list failed", "project", projectID, "error", runErr)
+		if info, ok := classifyBdSchemaError(runErr); ok {
+			entry.Error = info.Error
+			entry.ErrorCode = info.Code
+			return entry
+		}
 		entry.Error = "failed to read cached workspace"
 		return entry
 	}
@@ -466,11 +472,13 @@ func (s *server) handleShowIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	// "--" ends flag parsing so the ID can never be read as a flag.
 	out, err := s.run(r.Context(), projectID, "show", "--json", "--", issueID)
-	if bdErr, isBdErr := errors.AsType[*bdError](err); isBdErr && bdErr.EnvelopeError() != "" {
-		// bd reports unknown IDs as a JSON error envelope on stdout.
-		slog.InfoContext(r.Context(), "issue not found", "project", projectID, "issue", issueID, "error", err)
-		writeError(r.Context(), w, http.StatusNotFound, "issue not found")
-		return
+	if _, isSchema := classifyBdSchemaError(err); !isSchema {
+		if bdErr, isBdErr := errors.AsType[*bdError](err); isBdErr && bdErr.EnvelopeError() != "" {
+			// bd reports unknown IDs as a JSON error envelope on stdout.
+			slog.InfoContext(r.Context(), "issue not found", "project", projectID, "issue", issueID, "error", err)
+			writeError(r.Context(), w, http.StatusNotFound, "issue not found")
+			return
+		}
 	}
 	if err != nil {
 		writeBdFailure(r.Context(), w, projectID, err)
@@ -765,6 +773,10 @@ func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.ErrorContext(r.Context(), "bd sync failed", "project", projectID, "error", err)
+	if info, ok := classifyBdSchemaError(err); ok {
+		writeJSON(r.Context(), w, info.Status, info)
+		return
+	}
 	bdErr, isBdErr := errors.AsType[*bdError](err)
 	switch {
 	case isBdErr && bdErr.ExitCode == syncExitConflict:
@@ -869,12 +881,17 @@ func (s *server) run(ctx context.Context, projectID string, args ...string) ([]b
 	return out, err
 }
 
-// writeBdFailure logs err in full and sends the client a generic message, so
-// bd/GCS internals (paths, bucket names, stderr) are not exposed.
+// writeBdFailure logs err in full and sends the client either a structured,
+// client-safe schema remediation payload or a generic error, so bd/GCS
+// internals (paths, bucket names, stderr) are never exposed.
 func writeBdFailure(ctx context.Context, w http.ResponseWriter, projectID string, err error) {
 	slog.ErrorContext(ctx, "bd command failed", "project", projectID, "error", err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		writeError(ctx, w, http.StatusGatewayTimeout, "bd command timed out")
+		return
+	}
+	if info, ok := classifyBdSchemaError(err); ok {
+		writeJSON(ctx, w, info.Status, info)
 		return
 	}
 	writeError(ctx, w, http.StatusInternalServerError, "bd command failed")
