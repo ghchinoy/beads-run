@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/ghchinoy/mcpkit/telemetry"
 )
 
 // Build metadata injected via -ldflags at build time (Makefile, Dockerfile, GoReleaser).
@@ -145,7 +146,7 @@ func main() {
 		return
 	}
 
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	slog.SetDefault(wrapRedactingLogger(telemetry.NewLogger()))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, *portFlag); err != nil {
@@ -154,11 +155,23 @@ func main() {
 	}
 }
 
+func wrapRedactingLogger(base *slog.Logger, redactedLiterals ...string) *slog.Logger {
+	if base == nil {
+		base = telemetry.NewLogger()
+	}
+	return slog.New(telemetry.NewRedactingHandler(
+		base.Handler(),
+		telemetry.WithRedactedLiterals(redactedLiterals...),
+	))
+}
+
 func run(ctx context.Context, portOverride string) error {
 	cfg, err := configFromEnv()
 	if err != nil {
 		return err
 	}
+	logger := wrapRedactingLogger(telemetry.NewLogger(), cfg.githubToken)
+	slog.SetDefault(logger)
 	if portOverride != "" {
 		cfg.port = portOverride
 	}
@@ -204,7 +217,9 @@ func run(ctx context.Context, portOverride string) error {
 		runner:      runner,
 		github:      newGitHubSource(cfg.githubRepos, cfg.githubToken, cfg.pullInterval),
 		uiDir:       cfg.uiDir,
+		logger:      logger,
 	}
+	srv.mcpServer = srv.newMCPServer()
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.port,
 		Handler:           srv.routes(),

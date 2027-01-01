@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // idPattern matches acceptable project and issue IDs. Requiring a leading
@@ -50,6 +52,16 @@ type server struct {
 	runner      bdRunner
 	github      *githubSource
 	uiDir       string
+	logger      *slog.Logger
+	mcpServer   *mcp.Server
+	mcpOnce     sync.Once
+}
+
+func (s *server) log() *slog.Logger {
+	if s.logger != nil {
+		return s.logger
+	}
+	return slog.Default()
 }
 
 type serviceCapabilities struct {

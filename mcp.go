@@ -11,8 +11,75 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ghchinoy/mcpkit/telemetry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+type mcpContextKey int
+
+const mcpUserTokenContextKey mcpContextKey = iota
+
+func contextWithMCPUserToken(ctx context.Context, token string) context.Context {
+	if token == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, mcpUserTokenContextKey, token)
+}
+
+func mcpUserTokenFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	token, _ := ctx.Value(mcpUserTokenContextKey).(string)
+	return token
+}
+
+type privateNoStoreWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *privateNoStoreWriter) enforceCacheControl() {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+}
+
+func (w *privateNoStoreWriter) WriteHeader(code int) {
+	w.enforceCacheControl()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *privateNoStoreWriter) Write(p []byte) (int, error) {
+	w.enforceCacheControl()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *privateNoStoreWriter) Flush() {
+	w.enforceCacheControl()
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *privateNoStoreWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// withMCPUserToken extracts a per-request X-GitHub-Token header into r.Context()
+// so the singleton *mcp.Server never captures caller credentials across requests,
+// and enforces Cache-Control: private, no-store on responses carrying caller-scoped
+// tokens (overriding StreamableHTTPHandler's default Cache-Control header).
+func withMCPUserToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token := r.Header.Get(userTokenHeader); token != "" {
+			w = &privateNoStoreWriter{ResponseWriter: w}
+			r = r.WithContext(contextWithMCPUserToken(r.Context(), token))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 type mcpEmptyInput struct{}
 
@@ -45,23 +112,43 @@ type mcpIssueItem struct {
 	Dependencies []issueDependency `json:"dependencies,omitempty"`
 }
 
+// singletonMCPServer returns the process-wide *mcp.Server instance, creating
+// it once if the server struct was initialized without an explicit startup call.
+func (s *server) singletonMCPServer() *mcp.Server {
+	s.mcpOnce.Do(func() {
+		if s.mcpServer == nil {
+			s.mcpServer = s.newMCPServer()
+		}
+	})
+	return s.mcpServer
+}
+
 // mcpHandler returns a stateless Streamable HTTP MCP handler suitable for
 // multi-instance Cloud Run deployments behind IAP/IAM.
 func (s *server) mcpHandler() http.Handler {
-	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return s.newMCPServer(r.Header.Get(userTokenHeader))
+	mcpSrv := s.singletonMCPServer()
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return mcpSrv
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
-		Logger:       slog.Default(),
+		Logger:       telemetry.StatelessServerLogger(s.log()),
 	})
+	return withMCPUserToken(h)
 }
 
-func (s *server) newMCPServer(userToken string) *mcp.Server {
+func (s *server) newMCPServer() *mcp.Server {
+	logger := s.log()
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "beads-run",
 		Version: version,
-	}, nil)
+	}, &mcp.ServerOptions{
+		Logger: telemetry.StatelessServerLogger(logger),
+	})
+	srv.AddReceivingMiddleware(
+		telemetry.MCPTelemetryMiddleware(logger),
+		telemetry.RecoveryMiddleware(logger),
+	)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "beads_info",
@@ -102,7 +189,8 @@ func (s *server) newMCPServer(userToken string) *mcp.Server {
 		Name:        "beads_list_issues",
 		Description: "List issues for a federated or GitHub beads project, with optional ready_only and surface filters.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpListIssuesInput) (*mcp.CallToolResult, any, error) {
-		issues, err := s.fetchProjectIssuesForMCP(ctx, in.ProjectID, in.All || in.ReadyOnly, userToken)
+		telemetry.AddAttrs(ctx, slog.String("project_id", in.ProjectID))
+		issues, err := s.fetchProjectIssuesForMCP(ctx, in.ProjectID, in.All || in.ReadyOnly, mcpUserTokenFromContext(ctx))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -118,11 +206,12 @@ func (s *server) newMCPServer(userToken string) *mcp.Server {
 		Name:        "beads_show_issue",
 		Description: "Show full details, dependencies, and dependents for one issue.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpShowIssueInput) (*mcp.CallToolResult, any, error) {
+		telemetry.AddAttrs(ctx, slog.String("project_id", in.ProjectID))
 		if !idPattern.MatchString(in.IssueID) {
 			return nil, nil, errors.New("invalid issue_id")
 		}
 		if strings.HasPrefix(in.ProjectID, "gh:") {
-			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, userToken, false)
+			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, mcpUserTokenFromContext(ctx), false)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -149,8 +238,9 @@ func (s *server) newMCPServer(userToken string) *mcp.Server {
 		Name:        "beads_project_status",
 		Description: "Return summary issue counts (open, ready, in_progress, blocked) for a project.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpProjectInput) (*mcp.CallToolResult, any, error) {
+		telemetry.AddAttrs(ctx, slog.String("project_id", in.ProjectID))
 		if strings.HasPrefix(in.ProjectID, "gh:") {
-			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, userToken, false)
+			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, mcpUserTokenFromContext(ctx), false)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -170,8 +260,9 @@ func (s *server) newMCPServer(userToken string) *mcp.Server {
 		Name:        "beads_sync_project",
 		Description: "Run bd sync for a federated project or force-refresh .beads/issues.jsonl for a GitHub project.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpProjectInput) (*mcp.CallToolResult, any, error) {
+		telemetry.AddAttrs(ctx, slog.String("project_id", in.ProjectID))
 		if strings.HasPrefix(in.ProjectID, "gh:") {
-			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, userToken, true)
+			snap, err := s.fetchGitHubSnapshotForMCP(ctx, in.ProjectID, mcpUserTokenFromContext(ctx), true)
 			if err != nil {
 				return nil, nil, err
 			}

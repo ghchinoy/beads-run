@@ -2,16 +2,30 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ghchinoy/mcpkit/telemetry"
 	"github.com/google/go-cmp/cmp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func callMCP(t *testing.T, handler http.Handler, payload any) (int, map[string]any) {
+	t.Helper()
+	code, _, resp := callMCPWithHeaders(t, handler, payload, nil)
+	return code, resp
+}
+
+func callMCPWithHeaders(t *testing.T, handler http.Handler, payload any, headers map[string]string) (int, http.Header, map[string]any) {
 	t.Helper()
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -20,6 +34,9 @@ func callMCP(t *testing.T, handler http.Handler, payload any) (int, map[string]a
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -29,7 +46,7 @@ func callMCP(t *testing.T, handler http.Handler, payload any) (int, map[string]a
 			t.Fatalf("decoding MCP response (%d): %v\nbody: %s", rec.Code, err, rec.Body.String())
 		}
 	}
-	return rec.Code, resp
+	return rec.Code, rec.Header(), resp
 }
 
 func TestMCPEndpoint_ListToolsAndCallInfo(t *testing.T) {
@@ -295,5 +312,363 @@ func TestServer_SummaryEndpoint(t *testing.T) {
 	}
 	if beta.ID != "beta" || beta.Cached {
 		t.Errorf("beta summary = %+v, want cached=false", beta)
+	}
+}
+
+func TestServer_SingletonMCPServer(t *testing.T) {
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		uiDir:      t.TempDir(),
+	}
+
+	first := srv.singletonMCPServer()
+	if first == nil {
+		t.Fatal("singletonMCPServer() returned nil")
+	}
+
+	var wg sync.WaitGroup
+	results := make([]*mcp.Server, 8)
+	for i := range results {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = srv.singletonMCPServer()
+		}(i)
+	}
+	wg.Wait()
+
+	for i, got := range results {
+		if got != first {
+			t.Fatalf("concurrent singletonMCPServer()[%d] = %p, want %p", i, got, first)
+		}
+	}
+
+	// Verify startup-initialized mcpServer is also reused verbatim.
+	explicit := srv.newMCPServer()
+	srv2 := &server{mcpServer: explicit}
+	if got := srv2.singletonMCPServer(); got != explicit {
+		t.Fatalf("singletonMCPServer() with pre-set mcpServer = %p, want %p", got, explicit)
+	}
+}
+
+func TestMCP_UserTokenContextIsolation(t *testing.T) {
+	const (
+		aliceToken = "ghp_AliceSecretToken1234567890123456"
+		bobToken   = "ghp_BobSecretToken987654321098765432"
+	)
+
+	gh := newGitHubSource(nil, "", time.Minute)
+	gh.client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			auth := r.Header.Get("Authorization")
+			switch auth {
+			case "Bearer " + aliceToken:
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"id":"alice-1","title":"Alice private","status":"open","priority":1,"issue_type":"task"}` + "\n")),
+				}, nil
+			case "Bearer " + bobToken:
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"id":"bob-1","title":"Bob private","status":"open","priority":1,"issue_type":"task"}` + "\n")),
+				}, nil
+			default:
+				return &http.Response{
+					StatusCode: http.StatusNotFound,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("not found")),
+				}, nil
+			}
+		}),
+	}
+
+	var logBuf bytes.Buffer
+	logger := wrapRedactingLogger(telemetry.NewCloudLoggingLogger(&logBuf, slog.LevelInfo))
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		github:     gh,
+		uiDir:      t.TempDir(),
+		logger:     logger,
+	}
+	srv.mcpServer = srv.newMCPServer()
+	h := srv.routes()
+
+	tests := []struct {
+		name             string
+		token            string
+		wantIssueID      string
+		wantCacheControl string
+		wantToolError    bool
+	}{
+		{
+			name:             "alice_token_sees_alice_repo",
+			token:            aliceToken,
+			wantIssueID:      "alice-1",
+			wantCacheControl: "private, no-store",
+		},
+		{
+			name:             "bob_token_sees_bob_repo",
+			token:            bobToken,
+			wantIssueID:      "bob-1",
+			wantCacheControl: "private, no-store",
+		},
+		{
+			name:             "no_token_cannot_read_private_cache",
+			token:            "",
+			wantCacheControl: "no-cache, no-transform",
+			wantToolError:    true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var headers map[string]string
+			if tc.token != "" {
+				headers = map[string]string{userTokenHeader: tc.token}
+			}
+			code, respHeaders, resp := callMCPWithHeaders(t, h, map[string]any{
+				"jsonrpc": "2.0",
+				"id":      1,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name": "beads_list_issues",
+					"arguments": map[string]any{
+						"project_id": "gh:acme:private-repo",
+					},
+				},
+			}, headers)
+			if code != http.StatusOK {
+				t.Fatalf("POST /mcp status = %d, want 200 (resp=%v)", code, resp)
+			}
+			if got := respHeaders.Get("Cache-Control"); got != tc.wantCacheControl {
+				t.Errorf("Cache-Control = %q, want %q", got, tc.wantCacheControl)
+			}
+			result, _ := resp["result"].(map[string]any)
+			isErr, _ := result["isError"].(bool)
+			if isErr != tc.wantToolError {
+				t.Fatalf("result.isError = %v, want %v (resp=%+v)", isErr, tc.wantToolError, resp)
+			}
+			if tc.wantToolError {
+				return
+			}
+			var listResp struct {
+				Issues []mcpIssueItem `json:"issues"`
+			}
+			if err := json.Unmarshal([]byte(extractMCPToolText(t, resp)), &listResp); err != nil {
+				t.Fatalf("decoding issues: %v", err)
+			}
+			if len(listResp.Issues) != 1 || listResp.Issues[0].ID != tc.wantIssueID {
+				t.Errorf("issues = %+v, want [%s]", listResp.Issues, tc.wantIssueID)
+			}
+		})
+	}
+
+	// Concurrent isolation check across Alice and Bob.
+	var wg sync.WaitGroup
+	errs := make(chan error, 10)
+	for i := range 10 {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			token, wantID := aliceToken, "alice-1"
+			if n%2 == 1 {
+				token, wantID = bobToken, "bob-1"
+			}
+			body, _ := json.Marshal(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      n + 10,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name": "beads_list_issues",
+					"arguments": map[string]any{
+						"project_id": "gh:acme:private-repo",
+					},
+				},
+			})
+			req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set(userTokenHeader, token)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), wantID) {
+				errs <- errors.New("unexpected concurrent response for " + wantID + ": " + rec.Body.String())
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+
+	// Ensure neither caller token leaked into structured logs.
+	logs := logBuf.String()
+	if strings.Contains(logs, aliceToken) || strings.Contains(logs, bobToken) {
+		t.Errorf("caller GitHub token leaked into logs: %s", logs)
+	}
+}
+
+func TestTelemetry_Redaction(t *testing.T) {
+	const (
+		runtimeSecret = "github_pat_11ABCDEF_runtime_secret_value"
+		ghpToken      = "ghp_0123456789abcdefABCDEF0123456789"
+		ghoToken      = "gho_0123456789abcdefABCDEF0123456789"
+	)
+
+	tests := []struct {
+		name      string
+		logFn     func(*slog.Logger)
+		forbidden []string
+	}{
+		{
+			name: "runtime_github_token_literal_in_msg_and_error",
+			logFn: func(l *slog.Logger) {
+				l.Error("fetch failed with "+runtimeSecret, "error", errors.New("upstream rejected "+runtimeSecret))
+			},
+			forbidden: []string{runtimeSecret},
+		},
+		{
+			name: "ghp_and_gho_pat_patterns",
+			logFn: func(l *slog.Logger) {
+				l.Info("saw pat "+ghpToken, "detail", "token="+ghoToken)
+			},
+			forbidden: []string{ghpToken, ghoToken},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := wrapRedactingLogger(telemetry.NewCloudLoggingLogger(&buf, slog.LevelInfo), runtimeSecret)
+			tc.logFn(logger)
+
+			raw := buf.String()
+			for _, secret := range tc.forbidden {
+				if strings.Contains(raw, secret) {
+					t.Errorf("secret %q leaked into log output: %s", secret, raw)
+				}
+			}
+			if !strings.Contains(raw, telemetry.RedactedValue) {
+				t.Errorf("expected %q placeholder in log output: %s", telemetry.RedactedValue, raw)
+			}
+
+			var rec map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
+				t.Fatalf("decoding Cloud Logging JSON line: %v\nraw: %s", err, raw)
+			}
+			if _, ok := rec["severity"].(string); !ok {
+				t.Errorf("missing Cloud Logging 'severity' field: %+v", rec)
+			}
+			if _, ok := rec["message"].(string); !ok {
+				t.Errorf("missing Cloud Logging 'message' field: %+v", rec)
+			}
+		})
+	}
+}
+
+func TestMCP_TelemetryAndRecoveryMiddleware(t *testing.T) {
+	var buf bytes.Buffer
+	logger := wrapRedactingLogger(telemetry.NewCloudLoggingLogger(&buf, slog.LevelInfo))
+
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {out: []byte(`{"data":[{"id":"proj-1","title":"Ready","status":"open","priority":1,"issue_type":"task"}],"schema_version":1}`)},
+		},
+	}
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute),
+		runner:     runner,
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+		logger:     logger,
+	}
+	srv.mcpServer = srv.newMCPServer()
+
+	// Register a temporary panicking tool on the singleton to verify RecoveryMiddleware.
+	mcp.AddTool(srv.mcpServer, &mcp.Tool{
+		Name:        "test_panic_tool",
+		Description: "Triggers a panic to verify RecoveryMiddleware.",
+	}, func(context.Context, *mcp.CallToolRequest, mcpEmptyInput) (*mcp.CallToolResult, any, error) {
+		panic("boom secret internal state")
+	})
+
+	h := srv.routes()
+
+	// 1. Normal tool call emits canonical mcp_request_completed with tool & project_id.
+	code, _ := callMCP(t, h, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "beads_list_issues",
+			"arguments": map[string]any{
+				"project_id": "proj",
+			},
+		},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /mcp beads_list_issues status = %d, want 200", code)
+	}
+
+	var completed map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("decoding log line %q: %v", line, err)
+		}
+		if m["event"] == "mcp_request_completed" {
+			completed = m
+		}
+	}
+	if completed == nil {
+		t.Fatalf("expected mcp_request_completed log event, got:\n%s", buf.String())
+	}
+	gotFields := map[string]any{
+		"event":      completed["event"],
+		"tool":       completed["tool"],
+		"project_id": completed["project_id"],
+		"ok":         completed["ok"],
+	}
+	wantFields := map[string]any{
+		"event":      "mcp_request_completed",
+		"tool":       "beads_list_issues",
+		"project_id": "proj",
+		"ok":         true,
+	}
+	if diff := cmp.Diff(wantFields, gotFields); diff != "" {
+		t.Errorf("canonical telemetry log fields mismatch (-want +got):\n%s", diff)
+	}
+
+	// 2. Panicking tool is caught by RecoveryMiddleware and emits sanitized error + panic log.
+	buf.Reset()
+	code, resp := callMCP(t, h, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "test_panic_tool",
+			"arguments": map[string]any{},
+		},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /mcp test_panic_tool status = %d, want 200", code)
+	}
+	rawResp, _ := json.Marshal(resp)
+	if strings.Contains(string(rawResp), "boom secret internal state") {
+		t.Errorf("raw panic message leaked to MCP client: %s", string(rawResp))
+	}
+	if !strings.Contains(buf.String(), `"event":"mcp_handler_panic"`) {
+		t.Errorf("expected mcp_handler_panic log entry, got:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), `"event":"mcp_request_completed"`) || !strings.Contains(buf.String(), `"is_error":true`) {
+		t.Errorf("expected mcp_request_completed with is_error=true after panic, got:\n%s", buf.String())
 	}
 }
