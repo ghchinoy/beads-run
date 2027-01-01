@@ -26,6 +26,7 @@ const (
 	defaultExternalDoltPort = 3307
 	doltStartupTimeout      = 15 * time.Second
 	doltShutdownTimeout     = 5 * time.Second
+	doltDropTimeout         = 10 * time.Second
 )
 
 // doltServerEndpoint identifies a running dolt sql-server that bd workspaces
@@ -33,6 +34,53 @@ const (
 type doltServerEndpoint struct {
 	host string
 	port int
+}
+
+// DropDatabase removes dbName from the running dolt sql-server if it exists.
+// It connects directly via the dolt CLI so cleanup still succeeds when a
+// failed bd init left no usable workspace or hit bd's schema migration gate.
+func (e *doltServerEndpoint) DropDatabase(ctx context.Context, dbName string) error {
+	if e == nil {
+		return nil
+	}
+	if !validDoltDatabaseName(dbName) {
+		return fmt.Errorf("invalid dolt database name %q", dbName)
+	}
+	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), doltDropTimeout)
+	defer cancel()
+	query := fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", dbName)
+	cmd := exec.CommandContext(
+		dropCtx,
+		"dolt",
+		"--host", e.host,
+		"--port", strconv.Itoa(e.port),
+		"--user", "root",
+		"--no-tls",
+		"sql", "-q", query,
+	)
+	cmd.Env = append(os.Environ(), "DOLT_CLI_PASSWORD=")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("dropping dolt database %q: %w: %s", dbName, err, msg)
+		}
+		return fmt.Errorf("dropping dolt database %q: %w", dbName, err)
+	}
+	return nil
+}
+
+func validDoltDatabaseName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		isAlnum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if !isAlnum && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // managedDoltServer supervises a local dolt sql-server child process shared

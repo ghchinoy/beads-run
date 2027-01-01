@@ -207,6 +207,9 @@ func run(ctx context.Context, portOverride string) error {
 
 	workspaces := newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval)
 	workspaces.doltServer = doltEndpoint
+	if doltEndpoint != nil {
+		workspaces.dropDatabase = doltEndpoint.DropDatabase
+	}
 	workspaces.remoteRevision = lister.RemoteRevision
 	srv := &server{
 		baseGCSURI:  cfg.baseURI,

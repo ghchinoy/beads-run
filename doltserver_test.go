@@ -66,6 +66,41 @@ func TestDoltDatabaseName(t *testing.T) {
 	}
 }
 
+func TestValidDoltDatabaseName(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{name: "generated_name", in: doltDatabaseName("decision-lab", 1), want: true},
+		{name: "simple_alnum", in: "beads_test_1", want: true},
+		{name: "empty", in: "", want: false},
+		{name: "too_long", in: strings.Repeat("a", 65), want: false},
+		{name: "backtick_rejected", in: "beads`; DROP TABLE issues;--", want: false},
+		{name: "hyphen_rejected", in: "decision-lab", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validDoltDatabaseName(tc.in); got != tc.want {
+				t.Errorf("validDoltDatabaseName(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDoltServerEndpoint_DropDatabaseValidation(t *testing.T) {
+	var nilEndpoint *doltServerEndpoint
+	if err := nilEndpoint.DropDatabase(t.Context(), "beads_proj_1"); err != nil {
+		t.Errorf("nilEndpoint.DropDatabase() error = %v, want nil", err)
+	}
+
+	ep := &doltServerEndpoint{host: "127.0.0.1", port: 33070}
+	if err := ep.DropDatabase(t.Context(), "bad`name"); err == nil {
+		t.Errorf("ep.DropDatabase(invalid) error = nil, want error")
+	}
+}
+
 func TestConfigFromEnv_DoltSettings(t *testing.T) {
 	tests := []struct {
 		name     string

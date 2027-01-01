@@ -25,6 +25,7 @@ type workspaceManager struct {
 	remoteRevision func(ctx context.Context, projectID string) (string, error)
 	runner         bdRunner
 	doltServer     *doltServerEndpoint
+	dropDatabase   func(ctx context.Context, dbName string) error
 	pullInterval   time.Duration
 	now            func() time.Time
 
@@ -34,11 +35,12 @@ type workspaceManager struct {
 
 // projectWorkspace is the per-project state guarded by its own mutex.
 type projectWorkspace struct {
-	mu           sync.Mutex
-	lastPull     time.Time
-	lastRevision string
-	schemaDrift  bool
-	generation   int
+	mu            sync.Mutex
+	lastPull      time.Time
+	lastRevision  string
+	schemaDrift   bool
+	generation    int
+	lastFailedGen int
 }
 
 func newWorkspaceManager(root string, remoteURI func(string) string, runner bdRunner, pullInterval time.Duration) *workspaceManager {
@@ -160,11 +162,8 @@ func (m *workspaceManager) prepare(ctx context.Context, projectID string, p *pro
 	}
 
 	rev := m.fetchRevision(ctx, projectID)
-	gen := p.generation
-	if gen <= 0 {
-		gen = 1
-	}
-	if err := m.cloneInto(ctx, dir, projectID, gen); err != nil {
+	gen := max(p.generation, p.lastFailedGen) + 1
+	if err := m.cloneInto(ctx, dir, projectID, gen, p); err != nil {
 		return "", err
 	}
 	p.generation = gen
@@ -200,7 +199,7 @@ func (m *workspaceManager) pullOrReclone(ctx context.Context, dir, projectID, re
 	return true
 }
 
-func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string, generation int) error {
+func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string, generation int, p *projectWorkspace) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating workspace for %q: %w", projectID, err)
 	}
@@ -218,14 +217,56 @@ func (m *workspaceManager) cloneInto(ctx context.Context, dir, projectID string,
 			"--remote", remote,
 		}
 	}
-	if _, err := m.runner.Run(ctx, dir, args...); err != nil {
+	_, err := m.runner.Run(ctx, dir, args...)
+	dropFailed := false
+	if err != nil && m.doltServer != nil && isDatabaseExistsError(err) {
+		// An external dolt sql-server may still hold a database with this name
+		// from a prior crashed instance. Drop it and retry once before failing.
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			slog.ErrorContext(ctx, "removing workspace before retry", "project", projectID, "error", rmErr)
+		}
+		if m.cleanupFailedDatabase(ctx, projectID, generation) {
+			if mkErr := os.MkdirAll(dir, 0o755); mkErr != nil {
+				return fmt.Errorf("recreating workspace for %q: %w", projectID, mkErr)
+			}
+			_, err = m.runner.Run(ctx, dir, args...)
+		} else {
+			dropFailed = true
+		}
+	}
+	if err != nil {
 		// Remove the partial clone so the next request retries from scratch.
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			slog.ErrorContext(ctx, "removing failed workspace", "project", projectID, "error", rmErr)
 		}
+		if dropFailed || !m.cleanupFailedDatabase(ctx, projectID, generation) {
+			if p != nil {
+				p.lastFailedGen = max(p.lastFailedGen, generation)
+			}
+		}
 		return fmt.Errorf("cloning %q from %s: %w", projectID, remote, err)
 	}
 	return nil
+}
+
+// cleanupFailedDatabase drops a partially cloned SQL database from the shared
+// dolt sql-server after a failed bd init. It returns true when no database was
+// left behind (embedded mode or drop succeeded), and false if the database may
+// still exist so callers advance the generation counter on retry.
+func (m *workspaceManager) cleanupFailedDatabase(ctx context.Context, projectID string, generation int) bool {
+	if m.doltServer == nil {
+		return true
+	}
+	if m.dropDatabase == nil {
+		return false
+	}
+	dbName := doltDatabaseName(projectID, generation)
+	if err := m.dropDatabase(ctx, dbName); err != nil {
+		slog.WarnContext(ctx, "dropping orphaned dolt database after failed clone",
+			"project", projectID, "database", dbName, "error", err)
+		return false
+	}
+	return true
 }
 
 // reclone stages a fresh clone in a sibling directory and swaps it into dir so
@@ -236,16 +277,19 @@ func (m *workspaceManager) reclone(ctx context.Context, dir, projectID string, p
 		return fmt.Errorf("cleaning staging workspace for %q: %w", projectID, err)
 	}
 	prevGen := p.generation
-	nextGen := prevGen + 1
+	nextGen := max(p.generation, p.lastFailedGen) + 1
 	if nextGen <= 1 {
 		nextGen = 2
 	}
-	if err := m.cloneInto(ctx, staging, projectID, nextGen); err != nil {
+	if err := m.cloneInto(ctx, staging, projectID, nextGen, p); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		if rmErr := os.RemoveAll(staging); rmErr != nil {
 			slog.ErrorContext(ctx, "removing staging workspace", "project", projectID, "error", rmErr)
+		}
+		if !m.cleanupFailedDatabase(ctx, projectID, nextGen) {
+			p.lastFailedGen = max(p.lastFailedGen, nextGen)
 		}
 		return fmt.Errorf("removing stale workspace for %q: %w", projectID, err)
 	}
@@ -255,7 +299,11 @@ func (m *workspaceManager) reclone(ctx context.Context, dir, projectID string, p
 	p.generation = nextGen
 	if m.doltServer != nil && prevGen > 0 {
 		oldDB := doltDatabaseName(projectID, prevGen)
-		if _, dropErr := m.runner.Run(ctx, dir, "sql", "-q", fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", oldDB)); dropErr != nil {
+		if m.dropDatabase != nil {
+			if dropErr := m.dropDatabase(ctx, oldDB); dropErr != nil {
+				slog.WarnContext(ctx, "dropping replaced dolt database", "project", projectID, "database", oldDB, "error", dropErr)
+			}
+		} else if _, dropErr := m.runner.Run(ctx, dir, "sql", "-q", fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", oldDB)); dropErr != nil {
 			slog.WarnContext(ctx, "dropping replaced dolt database", "project", projectID, "database", oldDB, "error", dropErr)
 		}
 	}
@@ -283,4 +331,14 @@ func isPullStompedError(err error) bool {
 		return strings.Contains(bdErr.Stderr, needle) || strings.Contains(bdErr.EnvelopeError(), needle)
 	}
 	return err != nil && strings.Contains(err.Error(), needle)
+}
+
+// isDatabaseExistsError reports whether err is Dolt rejecting a clone because
+// the target SQL database name already exists on the shared dolt sql-server
+// (MySQL/Dolt Error 1007).
+func isDatabaseExistsError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return containsAnyFold(bdErrorTexts(err), "error 1007", "database exists")
 }

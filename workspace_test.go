@@ -294,6 +294,188 @@ func TestWorkspaceManager_ServerModeInitAndReclone(t *testing.T) {
 	}
 }
 
+type funcRunner struct {
+	fn func(ctx context.Context, dir string, args ...string) ([]byte, error)
+}
+
+func (f funcRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return f.fn(ctx, dir, args...)
+}
+
+func TestWorkspaceManager_ServerModeFailedCloneDropsOrphanedDB(t *testing.T) {
+	root := t.TempDir()
+	schemaErr := &bdError{
+		Args:     []string{"init"},
+		ExitCode: 1,
+		Stderr:   "The database cloned from gs://b/decision-lab needs 9 schema migrations (v66 -> v75).\n  bd will not migrate it automatically",
+		Err:      errors.New("exit status 1"),
+	}
+	migrated := false
+	existingDBs := map[string]bool{}
+	var initDBs []string
+	var droppedDBs []string
+
+	runner := funcRunner{fn: func(_ context.Context, dir string, args ...string) ([]byte, error) {
+		if len(args) > 0 && args[0] == "init" {
+			var db string
+			for i := 0; i < len(args)-1; i++ {
+				if args[i] == "--database" {
+					db = args[i+1]
+				}
+			}
+			initDBs = append(initDBs, db)
+			if existingDBs[db] {
+				return nil, &bdError{
+					Args:     args,
+					ExitCode: 1,
+					Stderr:   "Error 1007 (HY000): can't create database " + db + "; database exists",
+					Err:      errors.New("exit status 1"),
+				}
+			}
+			// Simulate bd init cloning the DB onto dolt sql-server before checking schema.
+			existingDBs[db] = true
+			if !migrated {
+				return nil, schemaErr
+			}
+			if err := os.MkdirAll(filepath.Join(dir, ".beads"), 0o755); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		}
+		return nil, nil
+	}}
+
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	m.doltServer = &doltServerEndpoint{host: "127.0.0.1", port: 33070}
+	m.dropDatabase = func(_ context.Context, dbName string) error {
+		droppedDBs = append(droppedDBs, dbName)
+		delete(existingDBs, dbName)
+		return nil
+	}
+
+	// Two consecutive requests against an unmigrated remote must both report
+	// the schema migration error (not Error 1007) and clean up the orphaned DB.
+	for attempt := range 2 {
+		err := m.Do(t.Context(), "decision-lab", func(string) error { return nil })
+		info, ok := classifyBdSchemaError(err)
+		if !ok || info.Code != errCodeSchemaMigrationRequired {
+			t.Fatalf("attempt %d: Do() error = %v, want schema_migration_required", attempt+1, err)
+		}
+	}
+
+	// Once the remote is migrated, the next request clones cleanly.
+	migrated = true
+	if err := m.Do(t.Context(), "decision-lab", func(string) error { return nil }); err != nil {
+		t.Fatalf("Do() after migration error = %v, want nil", err)
+	}
+
+	dbGen1 := doltDatabaseName("decision-lab", 1)
+	if diff := cmp.Diff([]string{dbGen1, dbGen1, dbGen1}, initDBs); diff != "" {
+		t.Errorf("init database names mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{dbGen1, dbGen1}, droppedDBs); diff != "" {
+		t.Errorf("dropped database names mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWorkspaceManager_ServerModeFailedDropAdvancesGeneration(t *testing.T) {
+	root := t.TempDir()
+	existingDBs := map[string]bool{}
+	var initDBs []string
+	failFirst := true
+
+	runner := funcRunner{fn: func(_ context.Context, dir string, args ...string) ([]byte, error) {
+		var db string
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "--database" {
+				db = args[i+1]
+			}
+		}
+		initDBs = append(initDBs, db)
+		if existingDBs[db] {
+			return nil, &bdError{
+				Args:     args,
+				ExitCode: 1,
+				Stderr:   "Error 1007 (HY000): can't create database " + db + "; database exists",
+				Err:      errors.New("exit status 1"),
+			}
+		}
+		existingDBs[db] = true
+		if failFirst {
+			failFirst = false
+			return nil, errors.New("needs 9 schema migrations (v66 -> v75)")
+		}
+		return nil, os.MkdirAll(filepath.Join(dir, ".beads"), 0o755)
+	}}
+
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	m.doltServer = &doltServerEndpoint{host: "127.0.0.1", port: 33070}
+	m.dropDatabase = func(_ context.Context, _ string) error {
+		return errors.New("dolt sql temporarily unavailable")
+	}
+
+	if err := m.Do(t.Context(), "decision-lab", func(string) error { return nil }); err == nil {
+		t.Fatalf("first Do() error = nil, want error")
+	}
+	if err := m.Do(t.Context(), "decision-lab", func(string) error { return nil }); err != nil {
+		t.Fatalf("second Do() error = %v, want nil (advanced generation avoids Error 1007)", err)
+	}
+
+	wantDBs := []string{
+		doltDatabaseName("decision-lab", 1),
+		doltDatabaseName("decision-lab", 2),
+	}
+	if diff := cmp.Diff(wantDBs, initDBs); diff != "" {
+		t.Errorf("init database names mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWorkspaceManager_ServerModeHealsExistingDatabaseOnInit(t *testing.T) {
+	root := t.TempDir()
+	dbGen1 := doltDatabaseName("decision-lab", 1)
+	existingDBs := map[string]bool{dbGen1: true}
+	var droppedDBs []string
+	initCalls := 0
+
+	runner := funcRunner{fn: func(_ context.Context, dir string, args ...string) ([]byte, error) {
+		initCalls++
+		var db string
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "--database" {
+				db = args[i+1]
+			}
+		}
+		if existingDBs[db] {
+			return nil, &bdError{
+				Args:     args,
+				ExitCode: 1,
+				Stderr:   "Error 1007 (HY000): can't create database " + db + "; database exists",
+				Err:      errors.New("exit status 1"),
+			}
+		}
+		existingDBs[db] = true
+		return nil, os.MkdirAll(filepath.Join(dir, ".beads"), 0o755)
+	}}
+
+	m := newWorkspaceManager(root, gcsLocation{Bucket: "b"}.ProjectURI, runner, time.Minute)
+	m.doltServer = &doltServerEndpoint{host: "127.0.0.1", port: 33070}
+	m.dropDatabase = func(_ context.Context, dbName string) error {
+		droppedDBs = append(droppedDBs, dbName)
+		delete(existingDBs, dbName)
+		return nil
+	}
+
+	if err := m.Do(t.Context(), "decision-lab", func(string) error { return nil }); err != nil {
+		t.Fatalf("Do() error = %v, want nil after self-healing stale database", err)
+	}
+	if initCalls != 2 {
+		t.Errorf("init calls = %d, want 2 (initial collision + retry after drop)", initCalls)
+	}
+	if diff := cmp.Diff([]string{dbGen1}, droppedDBs); diff != "" {
+		t.Errorf("dropped databases mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestWorkspaceManager_Refresh(t *testing.T) {
 	tests := []struct {
 		name         string
