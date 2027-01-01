@@ -104,7 +104,7 @@ Source: [docs/architecture.dot](docs/architecture.dot). Full design notes:
 | `gcs.go` | `gs://` parsing, dynamic bucket prefix listing and cache |
 | `github.go` | GitHub `.beads/issues.jsonl` fetcher, in-memory parser, auth & LRU cache |
 | `graph.go` | `bd` issues → Cytoscape elements |
-| `mcp.go` | Stateless Streamable HTTP MCP server (`POST /mcp`) |
+| `mcp.go` | Dual-transport MCP server (`POST`/`GET`/`DELETE /mcp`, `beads://` resources, `mcpkit`) |
 | `ui/` | Explorer web app (`ui/src/beads-*.ts`, Lit 3 + `@ghchinoy/lustrous-lit`) |
 
 ## API
@@ -135,7 +135,7 @@ the `X-GitHub-Token` request header.
 | `GET /api/projects/{id}/epics` | Epic completion (`bd epic status`) |
 | `GET /api/projects/{id}/status` | Summary counts (`bd status`) |
 | `POST /api/projects/{id}/sync` | Runs `bd sync` (federated) or refreshes `.beads/issues.jsonl` cache (GitHub) |
-| `POST /mcp` | Stateless Streamable HTTP MCP endpoint (`beads_info`, `beads_list_projects`, `beads_list_issues`, `beads_show_issue`, `beads_project_status`, `beads_sync_project`) |
+| `POST`/`GET` `/mcp` | Dual-transport Streamable HTTP (SSE-framed) & legacy SSE MCP endpoint via `mcpkit` — 6 annotated tools (`beads_info`, `beads_list_projects`, `beads_list_issues`, `beads_show_issue`, `beads_project_status`, `beads_sync_project`) with typed `structuredContent` and read-only `beads://` resources (`beads://info`, `beads://projects`, `beads://projects/{project_id}/issues`) |
 
 ## Configuration
 

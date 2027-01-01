@@ -807,3 +807,321 @@ func TestNewHTTPServer_Config(t *testing.T) {
 		t.Errorf("transport.NewHTTPServer config mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func connectInMemoryMCPClient(t *testing.T, srv *server) *mcp.ClientSession {
+	t.Helper()
+	ct, st := mcp.NewInMemoryTransports()
+	mcpSrv := srv.singletonMCPServer()
+
+	ctx := t.Context()
+	serverSession, err := mcpSrv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("mcpSrv.Connect: %v", err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	clientSession, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client.Connect: %v", err)
+	}
+	t.Cleanup(func() { _ = clientSession.Close() })
+	return clientSession
+}
+
+func TestMCP_InMemoryClient_DomainSurfaceAndResources(t *testing.T) {
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {out: []byte(`{"data":[
+				{"id":"proj-1","title":"Ready local","status":"open","priority":1,"issue_type":"task","labels":["surface:local-only"]},
+				{"id":"proj-2","title":"Closed task","status":"closed","priority":2,"issue_type":"task"}
+			],"schema_version":1}`)},
+			"show":   {out: []byte(`{"data":[{"id":"proj-1","title":"Ready local","status":"open","priority":1,"issue_type":"task"}],"schema_version":1}`)},
+			"status": {out: []byte(`{"data":{"summary":{"total_issues":2,"open_issues":1,"closed_issues":1}},"schema_version":1}`)},
+			"sync":   {out: []byte(`{"data":{"status":"synced"},"schema_version":1}`)},
+		},
+	}
+	watched, err := parseWatchedGitHubRepos("acme/watched")
+	if err != nil {
+		t.Fatalf("parseWatchedGitHubRepos: %v", err)
+	}
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute),
+		runner:     runner,
+		github:     newGitHubSource(watched, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	session := connectInMemoryMCPClient(t, srv)
+	ctx := t.Context()
+
+	// 1. ServerOptions.Instructions populated on InitializeResult.
+	initRes := session.InitializeResult()
+	if initRes == nil || initRes.Instructions == "" {
+		t.Fatalf("expected non-empty InitializeResult.Instructions, got %+v", initRes)
+	}
+	for _, needle := range []string{"beads://info", "beads://projects", "X-GitHub-Token"} {
+		if !strings.Contains(initRes.Instructions, needle) {
+			t.Errorf("Instructions missing %q: %s", needle, initRes.Instructions)
+		}
+	}
+
+	// 2. ListTools: titles, annotations, OutputSchema, and surface enum.
+	toolsRes, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	byName := make(map[string]*mcp.Tool, len(toolsRes.Tools))
+	for _, tool := range toolsRes.Tools {
+		byName[tool.Name] = tool
+	}
+	wantMeta := map[string]struct {
+		title        string
+		readOnly     bool
+		destructive  bool
+		idempotent   bool
+		openWorld    bool
+		hasOutputSch bool
+	}{
+		"beads_info":           {"Service Info", true, false, true, false, true},
+		"beads_list_projects":  {"List Projects", true, false, true, true, true},
+		"beads_list_issues":    {"List Issues", true, false, true, true, true},
+		"beads_show_issue":     {"Show Issue", true, false, true, true, true},
+		"beads_project_status": {"Project Status", true, false, true, true, true},
+		"beads_sync_project":   {"Sync Project", false, false, true, true, true},
+	}
+	if len(byName) != len(wantMeta) {
+		t.Fatalf("ListTools count = %d, want %d", len(byName), len(wantMeta))
+	}
+	for name, want := range wantMeta {
+		tool, ok := byName[name]
+		if !ok {
+			t.Fatalf("missing tool %q", name)
+		}
+		if tool.Title != want.title {
+			t.Errorf("%s Title = %q, want %q", name, tool.Title, want.title)
+		}
+		if tool.Annotations == nil {
+			t.Fatalf("%s missing Annotations", name)
+		}
+		if tool.Annotations.ReadOnlyHint != want.readOnly ||
+			tool.Annotations.IdempotentHint != want.idempotent ||
+			tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint != want.destructive ||
+			tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != want.openWorld {
+			t.Errorf("%s Annotations = %+v, want readOnly=%v destructive=%v idempotent=%v openWorld=%v",
+				name, tool.Annotations, want.readOnly, want.destructive, want.idempotent, want.openWorld)
+		}
+		if (tool.OutputSchema != nil) != want.hasOutputSch {
+			t.Errorf("%s OutputSchema present = %v, want %v", name, tool.OutputSchema != nil, want.hasOutputSch)
+		}
+	}
+
+	// Verify surface enum in beads_list_issues InputSchema.
+	listSchemaRaw, err := json.Marshal(byName["beads_list_issues"].InputSchema)
+	if err != nil {
+		t.Fatalf("marshaling beads_list_issues InputSchema: %v", err)
+	}
+	var listSchema struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(listSchemaRaw, &listSchema); err != nil {
+		t.Fatalf("decoding beads_list_issues InputSchema: %v", err)
+	}
+	if diff := cmp.Diff(validMCPSurfaces, listSchema.Properties["surface"].Enum); diff != "" {
+		t.Errorf("surface enum mismatch (-want +got):\n%s", diff)
+	}
+
+	// 3. CallTool dual-emit: both Content (JSON text) and StructuredContent populated.
+	toolCalls := []struct {
+		name string
+		args map[string]any
+	}{
+		{"beads_info", map[string]any{}},
+		{"beads_list_projects", map[string]any{}},
+		{"beads_list_issues", map[string]any{"project_id": "proj", "surface": "local-only"}},
+		{"beads_show_issue", map[string]any{"project_id": "proj", "issue_id": "proj-1"}},
+		{"beads_project_status", map[string]any{"project_id": "proj"}},
+		{"beads_sync_project", map[string]any{"project_id": "proj"}},
+	}
+	for _, tc := range toolCalls {
+		t.Run("call_"+tc.name, func(t *testing.T) {
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name:      tc.name,
+				Arguments: tc.args,
+			})
+			if err != nil {
+				t.Fatalf("CallTool(%s): %v", tc.name, err)
+			}
+			if res.IsError {
+				t.Fatalf("CallTool(%s) returned IsError=true: %+v", tc.name, res.Content)
+			}
+			if len(res.Content) == 0 {
+				t.Errorf("CallTool(%s) missing text Content", tc.name)
+			}
+			if res.StructuredContent == nil {
+				t.Errorf("CallTool(%s) missing StructuredContent", tc.name)
+			}
+		})
+	}
+
+	// 4. Read-only beads:// resources & resource template.
+	resList, err := session.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListResources: %v", err)
+	}
+	var gotURIs []string
+	for _, r := range resList.Resources {
+		gotURIs = append(gotURIs, r.URI)
+	}
+	wantURIs := []string{"beads://info", "beads://projects"}
+	if diff := cmp.Diff(wantURIs, gotURIs); diff != "" {
+		t.Errorf("ListResources URIs mismatch (-want +got):\n%s", diff)
+	}
+
+	tmplList, err := session.ListResourceTemplates(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListResourceTemplates: %v", err)
+	}
+	if len(tmplList.ResourceTemplates) != 1 || tmplList.ResourceTemplates[0].URITemplate != "beads://projects/{project_id}/issues" {
+		t.Errorf("ListResourceTemplates = %+v, want [beads://projects/{project_id}/issues]", tmplList.ResourceTemplates)
+	}
+
+	infoRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "beads://info"})
+	if err != nil {
+		t.Fatalf("ReadResource(beads://info): %v", err)
+	}
+	var gotInfo serviceInfo
+	if err := json.Unmarshal([]byte(infoRes.Contents[0].Text), &gotInfo); err != nil {
+		t.Fatalf("decoding beads://info: %v", err)
+	}
+	if gotInfo.BaseGCSURI != "gs://test-bucket/beads" || !gotInfo.Capabilities.MCPHTTP {
+		t.Errorf("beads://info = %+v", gotInfo)
+	}
+
+	projRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "beads://projects"})
+	if err != nil {
+		t.Fatalf("ReadResource(beads://projects): %v", err)
+	}
+	var gotProj mcpProjectsOutput
+	if err := json.Unmarshal([]byte(projRes.Contents[0].Text), &gotProj); err != nil {
+		t.Fatalf("decoding beads://projects: %v", err)
+	}
+	wantProj := mcpProjectsOutput{
+		Projects:       []string{"proj"},
+		GitHubProjects: []string{"gh:acme:watched"},
+	}
+	if diff := cmp.Diff(wantProj, gotProj); diff != "" {
+		t.Errorf("beads://projects mismatch (-want +got):\n%s", diff)
+	}
+
+	issuesRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "beads://projects/proj/issues"})
+	if err != nil {
+		t.Fatalf("ReadResource(beads://projects/proj/issues): %v", err)
+	}
+	var gotIssues mcpListIssuesOutput
+	if err := json.Unmarshal([]byte(issuesRes.Contents[0].Text), &gotIssues); err != nil {
+		t.Fatalf("decoding beads://projects/proj/issues: %v", err)
+	}
+	if gotIssues.ProjectID != "proj" || gotIssues.Count != 1 || gotIssues.Issues[0].ID != "proj-1" {
+		t.Errorf("beads://projects/proj/issues = %+v, want 1 open issue [proj-1]", gotIssues)
+	}
+
+	if _, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "beads://projects/no-such-proj/issues"}); err == nil {
+		t.Errorf("ReadResource for unknown project succeeded, want error")
+	}
+}
+
+func TestMCP_InMemoryClient_RecoverableDomainErrors(t *testing.T) {
+	schemaRunner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {err: &bdError{
+				Args:     []string{"list", "--json"},
+				ExitCode: 1,
+				Stderr:   "Error: refusing to auto-apply 2 pending schema migrations at /tmp/secret-workspace/schema-proj/.beads",
+			}},
+		},
+	}
+	srv := &server{
+		baseGCSURI: "gs://secret-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"schema-proj"}}, time.Minute),
+		workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "secret-bucket", Prefix: "beads/"}.ProjectURI, schemaRunner, time.Minute),
+		runner:     schemaRunner,
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	session := connectInMemoryMCPClient(t, srv)
+	ctx := t.Context()
+
+	tests := []struct {
+		name           string
+		tool           string
+		args           map[string]any
+		wantContains   string
+		wantNotContain string
+	}{
+		{
+			name:         "invalid_project_id",
+			tool:         "beads_list_issues",
+			args:         map[string]any{"project_id": "../bad"},
+			wantContains: "invalid project_id",
+		},
+		{
+			name:         "unknown_project",
+			tool:         "beads_list_issues",
+			args:         map[string]any{"project_id": "nonexistent"},
+			wantContains: "unknown project",
+		},
+		{
+			name:         "invalid_issue_id",
+			tool:         "beads_show_issue",
+			args:         map[string]any{"project_id": "schema-proj", "issue_id": "--flag"},
+			wantContains: "invalid issue_id",
+		},
+		{
+			name:           "bd_schema_migration_sanitized",
+			tool:           "beads_list_issues",
+			args:           map[string]any{"project_id": "schema-proj"},
+			wantContains:   "schema",
+			wantNotContain: "/tmp/secret-workspace",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name:      tc.tool,
+				Arguments: tc.args,
+			})
+			if err != nil {
+				t.Fatalf("CallTool(%s) returned protocol error %v, want recoverable IsError=true result", tc.tool, err)
+			}
+			if !res.IsError {
+				t.Fatalf("CallTool(%s) IsError = false, want true (content=%+v)", tc.tool, res.Content)
+			}
+			if len(res.Content) == 0 {
+				t.Fatalf("CallTool(%s) empty error Content", tc.tool)
+			}
+			textContent, ok := res.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("unexpected content type %T", res.Content[0])
+			}
+			if !strings.Contains(strings.ToLower(textContent.Text), strings.ToLower(tc.wantContains)) {
+				t.Errorf("error text = %q, want substring %q", textContent.Text, tc.wantContains)
+			}
+			if tc.wantNotContain != "" && strings.Contains(textContent.Text, tc.wantNotContain) {
+				t.Errorf("error text leaked %q: %q", tc.wantNotContain, textContent.Text)
+			}
+		})
+	}
+
+	// Invalid surface enum is rejected as an error (IsError=true or protocol error).
+	if res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "beads_list_issues",
+		Arguments: map[string]any{"project_id": "schema-proj", "surface": "invalid-surface"},
+	}); err == nil && (res == nil || !res.IsError) {
+		t.Errorf("CallTool with invalid surface enum succeeded without error: %+v", res)
+	}
+}
