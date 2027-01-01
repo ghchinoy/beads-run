@@ -19,6 +19,7 @@ import (
 	"github.com/ghchinoy/mcpkit/telemetry"
 	"github.com/ghchinoy/mcpkit/transport"
 	"github.com/google/go-cmp/cmp"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -1123,5 +1124,307 @@ func TestMCP_InMemoryClient_RecoverableDomainErrors(t *testing.T) {
 		Arguments: map[string]any{"project_id": "schema-proj", "surface": "invalid-surface"},
 	}); err == nil && (res == nil || !res.IsError) {
 		t.Errorf("CallTool with invalid surface enum succeeded without error: %+v", res)
+	}
+}
+
+func TestMCP_ShowIssue_UnwrapsGCSArrayAndMatchesGitHubShape(t *testing.T) {
+	gcsShowJSON := `{"data":[{
+		"id":"proj-1",
+		"title":"Implement typed output",
+		"description":"Main description",
+		"notes":"Implementation notes",
+		"design":"Flat struct design",
+		"acceptance_criteria":"Both GCS and GitHub return an object",
+		"status":"open",
+		"priority":1,
+		"issue_type":"bug",
+		"assignee":"alice",
+		"labels":["surface:local-only"],
+		"comments":[{"id":1,"issue_id":"proj-1","author":"bob","text":"Looks good","created_at":"2027-01-01T00:00:00Z"}],
+		"comment_count":1,
+		"dependencies":[{"id":"proj-0","title":"Prereq","status":"closed","priority":1,"issue_type":"task","dependency_type":"blocks"}]
+	}],"schema_version":1}`
+
+	ghJSONL := `{"id":"proj-0","title":"Prereq","status":"closed","priority":1,"issue_type":"task"}` + "\n" +
+		`{"id":"proj-1","title":"Implement typed output","description":"Main description","notes":"Implementation notes","design":"Flat struct design","acceptance_criteria":"Both GCS and GitHub return an object","status":"open","priority":1,"issue_type":"bug","assignee":"alice","labels":["surface:local-only"],"comments":[{"id":1,"issue_id":"proj-1","author":"bob","text":"Looks good","created_at":"2027-01-01T00:00:00Z"}],"dependencies":[{"issue_id":"proj-1","depends_on_id":"proj-0","type":"blocks"}]}` + "\n"
+
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"show": {out: []byte(gcsShowJSON)},
+		},
+	}
+	wm := newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute)
+	wm.project("proj").schemaDrift = true
+
+	gh := newGitHubSource(nil, "", time.Minute)
+	gh.client = &http.Client{
+		Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(ghJSONL)),
+			}, nil
+		}),
+	}
+
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: wm,
+		runner:     runner,
+		github:     gh,
+		uiDir:      t.TempDir(),
+	}
+	session := connectInMemoryMCPClient(t, srv)
+	ctx := t.Context()
+
+	var gcsOut, ghOut mcpShowIssueOutput
+	for _, tc := range []struct {
+		name      string
+		projectID string
+		dst       *mcpShowIssueOutput
+		wantDrift bool
+	}{
+		{name: "gcs_unwraps_array", projectID: "proj", dst: &gcsOut, wantDrift: true},
+		{name: "github_object", projectID: "gh:acme:repo", dst: &ghOut, wantDrift: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name:      "beads_show_issue",
+				Arguments: map[string]any{"project_id": tc.projectID, "issue_id": "proj-1"},
+			})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if res.IsError {
+				t.Fatalf("CallTool returned IsError=true: %+v", res.Content)
+			}
+			raw, err := json.Marshal(res.StructuredContent)
+			if err != nil {
+				t.Fatalf("marshaling StructuredContent: %v", err)
+			}
+			if err := json.Unmarshal(raw, tc.dst); err != nil {
+				t.Fatalf("decoding mcpShowIssueOutput: %v (raw=%s)", err, string(raw))
+			}
+			if tc.dst.SchemaDrift != tc.wantDrift {
+				t.Errorf("SchemaDrift = %v, want %v", tc.dst.SchemaDrift, tc.wantDrift)
+			}
+		})
+	}
+
+	// Normalize dependency_count / dependent_count which only GitHub computes in this fixture.
+	gcsOut.Issue.DependencyCount = ghOut.Issue.DependencyCount
+	gcsOut.Issue.DependentCount = ghOut.Issue.DependentCount
+	if diff := cmp.Diff(gcsOut.Issue, ghOut.Issue); diff != "" {
+		t.Errorf("GCS vs GitHub beads_show_issue shape mismatch (-gcs +github):\n%s", diff)
+	}
+	if gcsOut.Issue.Notes != "Implementation notes" ||
+		gcsOut.Issue.Design != "Flat struct design" ||
+		gcsOut.Issue.AcceptanceCriteria != "Both GCS and GitHub return an object" ||
+		gcsOut.Issue.CommentCount != 1 ||
+		len(gcsOut.Issue.Comments) != 1 ||
+		gcsOut.Issue.Surface != "local-only" {
+		t.Errorf("unexpected issue details: %+v", gcsOut.Issue)
+	}
+
+	// Empty array from bd show --json returns recoverable IsError=true.
+	runner.results["show"] = fakeResult{out: []byte(`{"data":[],"schema_version":1}`)}
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "beads_show_issue",
+		Arguments: map[string]any{"project_id": "proj", "issue_id": "proj-999"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(empty show): %v", err)
+	}
+	if !res.IsError {
+		t.Errorf("CallTool(empty show) IsError = false, want true")
+	}
+}
+
+func TestMCP_ListIssues_AssigneeLimitCommentCountAndDrift(t *testing.T) {
+	runner := &fakeRunner{
+		results: map[string]fakeResult{
+			"list": {out: []byte(`{"data":[
+				{"id":"proj-1","title":"Unassigned P1","status":"open","priority":1,"issue_type":"task","labels":["surface:local-only"],"comment_count":3},
+				{"id":"proj-2","title":"Alice P2","status":"open","priority":2,"issue_type":"task","assignee":"alice","labels":["surface:local-only"],"comment_count":1},
+				{"id":"proj-3","title":"Unassigned P3","status":"open","priority":3,"issue_type":"task","labels":["surface:local-only"]}
+			],"schema_version":1}`)},
+		},
+	}
+	wm := newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute)
+	wm.project("proj").schemaDrift = true
+
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: wm,
+		runner:     runner,
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	session := connectInMemoryMCPClient(t, srv)
+	ctx := t.Context()
+
+	tests := []struct {
+		name         string
+		args         map[string]any
+		wantIDs      []string
+		wantComments []int
+		wantIsError  bool
+	}{
+		{
+			name:         "unassigned_with_limit_1",
+			args:         map[string]any{"project_id": "proj", "ready_only": true, "assignee": "unassigned", "limit": 1},
+			wantIDs:      []string{"proj-1"},
+			wantComments: []int{3},
+		},
+		{
+			name:         "assignee_case_insensitive",
+			args:         map[string]any{"project_id": "proj", "assignee": "ALICE"},
+			wantIDs:      []string{"proj-2"},
+			wantComments: []int{1},
+		},
+		{
+			name:        "negative_limit_is_error",
+			args:        map[string]any{"project_id": "proj", "limit": -1},
+			wantIsError: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name:      "beads_list_issues",
+				Arguments: tc.args,
+			})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if res.IsError != tc.wantIsError {
+				t.Fatalf("IsError = %v, want %v (content=%+v)", res.IsError, tc.wantIsError, res.Content)
+			}
+			if tc.wantIsError {
+				return
+			}
+			raw, _ := json.Marshal(res.StructuredContent)
+			var out mcpListIssuesOutput
+			if err := json.Unmarshal(raw, &out); err != nil {
+				t.Fatalf("decoding mcpListIssuesOutput: %v", err)
+			}
+			if !out.SchemaDrift {
+				t.Errorf("SchemaDrift = false, want true")
+			}
+			var gotIDs []string
+			var gotComments []int
+			for _, iss := range out.Issues {
+				gotIDs = append(gotIDs, iss.ID)
+				gotComments = append(gotComments, iss.CommentCount)
+			}
+			if diff := cmp.Diff(tc.wantIDs, gotIDs); diff != "" {
+				t.Errorf("issue IDs mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.wantComments, gotComments); diff != "" {
+				t.Errorf("comment_count mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestMCP_SyncProject_ActionableExitCodes(t *testing.T) {
+	tests := []struct {
+		name         string
+		exitCode     int
+		wantContains string
+	}{
+		{name: "conflict", exitCode: syncExitConflict, wantContains: "merge conflict"},
+		{name: "retry", exitCode: syncExitRetry, wantContains: "sync busy"},
+		{name: "stuck", exitCode: syncExitStuckWork, wantContains: "stuck working set"},
+		{name: "generic", exitCode: 1, wantContains: "bd sync failed"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{
+				results: map[string]fakeResult{
+					"sync": {err: &bdError{
+						Args:     []string{"sync", "--json"},
+						ExitCode: tc.exitCode,
+						Stderr:   "internal /tmp/secret-path details",
+					}},
+				},
+			}
+			srv := &server{
+				baseGCSURI: "gs://test-bucket/beads",
+				catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+				workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, runner, time.Minute),
+				runner:     runner,
+				github:     newGitHubSource(nil, "", time.Minute),
+				uiDir:      t.TempDir(),
+			}
+			session := connectInMemoryMCPClient(t, srv)
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+				Name:      "beads_sync_project",
+				Arguments: map[string]any{"project_id": "proj"},
+			})
+			if err != nil {
+				t.Fatalf("CallTool(beads_sync_project): %v", err)
+			}
+			if !res.IsError || len(res.Content) == 0 {
+				t.Fatalf("expected IsError=true with content, got %+v", res)
+			}
+			text := res.Content[0].(*mcp.TextContent).Text
+			if !strings.Contains(text, tc.wantContains) {
+				t.Errorf("error text = %q, want substring %q", text, tc.wantContains)
+			}
+			if strings.Contains(text, "/tmp/secret-path") {
+				t.Errorf("error text leaked internal stderr: %q", text)
+			}
+		})
+	}
+}
+
+func TestMCP_StreamableHTTP_ResourceNotFound_SEP2575(t *testing.T) {
+	srv := &server{
+		baseGCSURI: "gs://test-bucket/beads",
+		catalog:    newProjectCatalog(&fakeLister{projects: []string{"proj"}}, time.Minute),
+		workspaces: newWorkspaceManager(t.TempDir(), gcsLocation{Bucket: "test-bucket", Prefix: "beads/"}.ProjectURI, &fakeRunner{}, time.Minute),
+		runner:     &fakeRunner{},
+		github:     newGitHubSource(nil, "", time.Minute),
+		uiDir:      t.TempDir(),
+	}
+	h := srv.routes()
+
+	// Under MCP 2026-07-28 (SEP-2164 + SEP-2575), go-sdk v1.9.1 maps
+	// CodeResourceNotFound (-32602, InvalidParams) to HTTP 400 Bad Request
+	// carrying a JSON-RPC error payload.
+	code, _, resp := callMCPWithHeaders(t, h, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      42,
+		"method":  "resources/read",
+		"params": map[string]any{
+			"uri": "beads://projects/no-such-proj/issues",
+			"_meta": map[string]any{
+				"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+				"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+			},
+		},
+	}, map[string]string{
+		"MCP-Protocol-Version": "2026-07-28",
+		"Mcp-Method":           "resources/read",
+		"Mcp-Name":             "beads://projects/no-such-proj/issues",
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("POST /mcp resources/read unknown project status = %d, want 400 (resp=%+v)", code, resp)
+	}
+	errObj, ok := resp["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing JSON-RPC error object: %+v", resp)
+	}
+	if gotCode, _ := errObj["code"].(float64); int64(gotCode) != jsonrpc.CodeInvalidParams {
+		t.Errorf("JSON-RPC error code = %v, want %d (CodeInvalidParams)", errObj["code"], jsonrpc.CodeInvalidParams)
+	}
+	dataObj, _ := errObj["data"].(map[string]any)
+	if gotURI, _ := dataObj["uri"].(string); gotURI != "beads://projects/no-such-proj/issues" {
+		t.Errorf("JSON-RPC error data.uri = %q, want %q (errObj=%+v)", gotURI, "beads://projects/no-such-proj/issues", errObj)
 	}
 }

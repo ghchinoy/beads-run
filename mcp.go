@@ -117,6 +117,8 @@ type mcpListIssuesInput struct {
 	All       bool   `json:"all,omitempty" jsonschema:"Include closed issues when true"`
 	ReadyOnly bool   `json:"ready_only,omitempty" jsonschema:"Return only unblocked open issues ready for work"`
 	Surface   string `json:"surface,omitempty" jsonschema:"Filter by execution surface (local-only, local-cloud-gated, gcp-api-or-cpu, gcp-gpu-or-tpu, unclassified)"`
+	Assignee  string `json:"assignee,omitempty" jsonschema:"Filter by assignee (exact match, case-insensitive, or \"unassigned\" for unassigned issues)"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum number of issues to return (0 means unlimited)"`
 }
 
 type mcpShowIssueInput struct {
@@ -135,6 +137,47 @@ type mcpIssueItem struct {
 	Parent       string            `json:"parent,omitempty"`
 	Labels       []string          `json:"labels,omitempty"`
 	Dependencies []issueDependency `json:"dependencies,omitempty"`
+	CommentCount int               `json:"comment_count,omitempty"`
+}
+
+type mcpIssueDetails struct {
+	ID                 string          `json:"id"`
+	Title              string          `json:"title"`
+	Description        string          `json:"description,omitempty"`
+	Notes              string          `json:"notes,omitempty"`
+	Design             string          `json:"design,omitempty"`
+	AcceptanceCriteria string          `json:"acceptance_criteria,omitempty"`
+	Status             string          `json:"status"`
+	Priority           int             `json:"priority"`
+	IssueType          string          `json:"issue_type"`
+	Surface            string          `json:"surface"`
+	Assignee           string          `json:"assignee,omitempty"`
+	Owner              string          `json:"owner,omitempty"`
+	CreatedBy          string          `json:"created_by,omitempty"`
+	CreatedAt          string          `json:"created_at,omitempty"`
+	UpdatedAt          string          `json:"updated_at,omitempty"`
+	StartedAt          string          `json:"started_at,omitempty"`
+	ClosedAt           string          `json:"closed_at,omitempty"`
+	CloseReason        string          `json:"close_reason,omitempty"`
+	Parent             string          `json:"parent,omitempty"`
+	Labels             []string        `json:"labels,omitempty"`
+	Comments           []githubComment `json:"comments,omitempty"`
+	Dependencies       []relatedIssue  `json:"dependencies,omitempty"`
+	Dependents         []relatedIssue  `json:"dependents,omitempty"`
+	DependencyCount    int             `json:"dependency_count"`
+	DependentCount     int             `json:"dependent_count"`
+	CommentCount       int             `json:"comment_count"`
+}
+
+type mcpProjectStatusSummary struct {
+	TotalIssues             int `json:"total_issues"`
+	OpenIssues              int `json:"open_issues"`
+	InProgressIssues        int `json:"in_progress_issues"`
+	ClosedIssues            int `json:"closed_issues"`
+	BlockedIssues           int `json:"blocked_issues"`
+	DeferredIssues          int `json:"deferred_issues"`
+	ReadyIssues             int `json:"ready_issues"`
+	EpicsEligibleForClosure int `json:"epics_eligible_for_closure"`
 }
 
 type mcpProjectsOutput struct {
@@ -143,27 +186,31 @@ type mcpProjectsOutput struct {
 }
 
 type mcpListIssuesOutput struct {
-	ProjectID string         `json:"project_id"`
-	Count     int            `json:"count"`
-	Issues    []mcpIssueItem `json:"issues"`
+	ProjectID   string         `json:"project_id"`
+	SchemaDrift bool           `json:"schema_drift,omitempty"`
+	Count       int            `json:"count"`
+	Issues      []mcpIssueItem `json:"issues"`
 }
 
 type mcpShowIssueOutput struct {
-	ProjectID string `json:"project_id"`
-	IssueID   string `json:"issue_id"`
-	Issue     any    `json:"issue"`
+	ProjectID   string          `json:"project_id"`
+	SchemaDrift bool            `json:"schema_drift,omitempty"`
+	IssueID     string          `json:"issue_id"`
+	Issue       mcpIssueDetails `json:"issue"`
 }
 
 type mcpProjectStatusOutput struct {
-	ProjectID string `json:"project_id"`
-	Status    any    `json:"status"`
+	ProjectID   string                  `json:"project_id"`
+	SchemaDrift bool                    `json:"schema_drift,omitempty"`
+	Status      mcpProjectStatusSummary `json:"status"`
 }
 
 type mcpSyncProjectOutput struct {
-	ProjectID string `json:"project_id"`
-	Status    string `json:"status"`
-	Issues    int    `json:"issues,omitempty"`
-	Result    any    `json:"result,omitempty"`
+	ProjectID   string `json:"project_id"`
+	SchemaDrift bool   `json:"schema_drift,omitempty"`
+	Status      string `json:"status"`
+	Issues      int    `json:"issues,omitempty"`
+	Result      any    `json:"result,omitempty"`
 }
 
 func mcpListIssuesInputSchema() *jsonschema.Schema {
@@ -277,7 +324,7 @@ func (s *server) newMCPServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "beads_list_issues",
 		Title:       "List Issues",
-		Description: "List issues for a federated or GitHub beads project, with optional ready_only and surface filters.",
+		Description: "List issues for a federated or GitHub beads project, with optional ready_only, surface, assignee, and limit filters.",
 		InputSchema: mcpListIssuesInputSchema(),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "List Issues",
@@ -291,15 +338,19 @@ func (s *server) newMCPServer() *mcp.Server {
 		if in.Surface != "" && !slices.Contains(validMCPSurfaces, strings.ToLower(strings.TrimSpace(in.Surface))) {
 			return toolErrorResult(fmt.Sprintf("invalid surface %q; must be one of: %s", in.Surface, strings.Join(validMCPSurfaces, ", "))), mcpListIssuesOutput{}, nil
 		}
+		if in.Limit < 0 {
+			return toolErrorResult("limit must be >= 0"), mcpListIssuesOutput{}, nil
+		}
 		issues, err := s.fetchProjectIssuesForMCP(ctx, in.ProjectID, in.All || in.ReadyOnly, mcpUserTokenFromContext(ctx))
 		if err != nil {
 			return s.mcpToolError(ctx, in.ProjectID, "listing issues", err), mcpListIssuesOutput{}, nil
 		}
-		filtered := filterIssuesForMCP(issues, in.All, in.ReadyOnly, in.Surface)
+		filtered := filterIssuesForMCP(issues, in.All, in.ReadyOnly, in.Surface, in.Assignee, in.Limit)
 		return nil, mcpListIssuesOutput{
-			ProjectID: in.ProjectID,
-			Count:     len(filtered),
-			Issues:    filtered,
+			ProjectID:   in.ProjectID,
+			SchemaDrift: s.hasSchemaDrift(in.ProjectID),
+			Count:       len(filtered),
+			Issues:      filtered,
 		}, nil
 	})
 
@@ -331,7 +382,7 @@ func (s *server) newMCPServer() *mcp.Server {
 			return nil, mcpShowIssueOutput{
 				ProjectID: in.ProjectID,
 				IssueID:   in.IssueID,
-				Issue:     det,
+				Issue:     mcpIssueDetailsFromJSONL(det),
 			}, nil
 		}
 		if err := s.validateFederatedProject(ctx, in.ProjectID); err != nil {
@@ -346,10 +397,18 @@ func (s *server) newMCPServer() *mcp.Server {
 		if err != nil {
 			return s.mcpToolError(ctx, in.ProjectID, "bd show", err), mcpShowIssueOutput{}, nil
 		}
+		det, err := decodeShowIssueDetails(out)
+		if err != nil {
+			if errors.Is(err, errMCPIssueNotFound) {
+				return toolErrorResult(fmt.Sprintf("issue %q not found", in.IssueID)), mcpShowIssueOutput{}, nil
+			}
+			return s.mcpToolError(ctx, in.ProjectID, "decoding bd show", err), mcpShowIssueOutput{}, nil
+		}
 		return nil, mcpShowIssueOutput{
-			ProjectID: in.ProjectID,
-			IssueID:   in.IssueID,
-			Issue:     decodeRawEnvelopeValue(out),
+			ProjectID:   in.ProjectID,
+			SchemaDrift: s.hasSchemaDrift(in.ProjectID),
+			IssueID:     in.IssueID,
+			Issue:       det,
 		}, nil
 	})
 
@@ -373,7 +432,7 @@ func (s *server) newMCPServer() *mcp.Server {
 			}
 			return nil, mcpProjectStatusOutput{
 				ProjectID: in.ProjectID,
-				Status:    snap.statusSummary(),
+				Status:    snap.statusSummaryStruct(),
 			}, nil
 		}
 		if err := s.validateFederatedProject(ctx, in.ProjectID); err != nil {
@@ -383,9 +442,14 @@ func (s *server) newMCPServer() *mcp.Server {
 		if err != nil {
 			return s.mcpToolError(ctx, in.ProjectID, "bd status", err), mcpProjectStatusOutput{}, nil
 		}
+		sum, err := decodeProjectStatusSummary(out)
+		if err != nil {
+			return s.mcpToolError(ctx, in.ProjectID, "decoding bd status", err), mcpProjectStatusOutput{}, nil
+		}
 		return nil, mcpProjectStatusOutput{
-			ProjectID: in.ProjectID,
-			Status:    decodeRawEnvelopeValue(out),
+			ProjectID:   in.ProjectID,
+			SchemaDrift: s.hasSchemaDrift(in.ProjectID),
+			Status:      sum,
 		}, nil
 	})
 
@@ -424,9 +488,10 @@ func (s *server) newMCPServer() *mcp.Server {
 			s.catalog.Invalidate()
 		}
 		return nil, mcpSyncProjectOutput{
-			ProjectID: in.ProjectID,
-			Status:    "synced",
-			Result:    decodeRawEnvelopeValue(out),
+			ProjectID:   in.ProjectID,
+			SchemaDrift: s.hasSchemaDrift(in.ProjectID),
+			Status:      "synced",
+			Result:      decodeRawEnvelopeValue(out),
 		}, nil
 	})
 
@@ -478,11 +543,12 @@ func (s *server) registerMCPResources(srv *mcp.Server) {
 			}
 			return nil, fmt.Errorf("reading issues for %q: %w", projectID, err)
 		}
-		filtered := filterIssuesForMCP(issues, false, false, "")
+		filtered := filterIssuesForMCP(issues, false, false, "", "", 0)
 		return jsonResourceResult(req.Params.URI, mcpListIssuesOutput{
-			ProjectID: projectID,
-			Count:     len(filtered),
-			Issues:    filtered,
+			ProjectID:   projectID,
+			SchemaDrift: s.hasSchemaDrift(projectID),
+			Count:       len(filtered),
+			Issues:      filtered,
 		})
 	})
 }
@@ -527,7 +593,15 @@ func (s *server) listProjectsForMCP(ctx context.Context) (mcpProjectsOutput, err
 var (
 	errInvalidMCPProject = errors.New("invalid project_id")
 	errUnknownMCPProject = errors.New("unknown project")
+	errMCPIssueNotFound  = errors.New("issue not found")
 )
+
+func (s *server) hasSchemaDrift(projectID string) bool {
+	if strings.HasPrefix(projectID, "gh:") || s.workspaces == nil {
+		return false
+	}
+	return s.workspaces.HasSchemaDrift(projectID)
+}
 
 func (s *server) validateFederatedProject(ctx context.Context, projectID string) error {
 	if !idPattern.MatchString(projectID) {
@@ -613,13 +687,14 @@ func classifySurface(labels []string) string {
 	return "unclassified"
 }
 
-func filterIssuesForMCP(issues []issue, includeAll, readyOnly bool, surfaceFilter string) []mcpIssueItem {
+func filterIssuesForMCP(issues []issue, includeAll, readyOnly bool, surfaceFilter, assigneeFilter string, limit int) []mcpIssueItem {
 	statusByID := make(map[string]string, len(issues))
 	for _, iss := range issues {
 		statusByID[iss.ID] = iss.Status
 	}
 
 	wantSurface := strings.ToLower(strings.TrimSpace(surfaceFilter))
+	wantAssignee := strings.ToLower(strings.TrimSpace(assigneeFilter))
 	out := make([]mcpIssueItem, 0, len(issues))
 	for _, iss := range issues {
 		if !includeAll && iss.Status == "closed" {
@@ -632,6 +707,16 @@ func filterIssuesForMCP(issues []issue, includeAll, readyOnly bool, surfaceFilte
 		if wantSurface != "" && surf != wantSurface {
 			continue
 		}
+		if wantAssignee != "" {
+			gotAssignee := strings.ToLower(strings.TrimSpace(iss.Assignee))
+			if wantAssignee == "unassigned" {
+				if gotAssignee != "" {
+					continue
+				}
+			} else if gotAssignee != wantAssignee {
+				continue
+			}
+		}
 		out = append(out, mcpIssueItem{
 			ID:           iss.ID,
 			Title:        iss.Title,
@@ -643,15 +728,19 @@ func filterIssuesForMCP(issues []issue, includeAll, readyOnly bool, surfaceFilte
 			Parent:       iss.Parent,
 			Labels:       iss.Labels,
 			Dependencies: iss.Dependencies,
+			CommentCount: iss.CommentCount,
 		})
 	}
-	if readyOnly || wantSurface != "" {
+	if readyOnly || wantSurface != "" || wantAssignee != "" {
 		slices.SortFunc(out, func(a, b mcpIssueItem) int {
 			if c := cmp.Compare(a.Priority, b.Priority); c != 0 {
 				return c
 			}
 			return cmp.Compare(a.ID, b.ID)
 		})
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
 	return out
 }
@@ -702,10 +791,120 @@ func (s *server) mcpToolError(ctx context.Context, projectID, op string, err err
 			"op", op, "project_id", projectID, "error", err)
 		return toolErrorResult("bd command timed out")
 	default:
+		if op == "bd sync" {
+			if bdErr, ok := errors.AsType[*bdError](err); ok {
+				switch bdErr.ExitCode {
+				case syncExitConflict:
+					telemetry.LoggerFromContext(ctx, s.log()).WarnContext(ctx, "mcp bd sync conflict",
+						"op", op, "project_id", projectID, "exit_code", bdErr.ExitCode, "error", err)
+					return toolErrorResult("bd sync failed: merge conflict; resolve it manually with bd/dolt")
+				case syncExitRetry:
+					telemetry.LoggerFromContext(ctx, s.log()).WarnContext(ctx, "mcp bd sync busy",
+						"op", op, "project_id", projectID, "exit_code", bdErr.ExitCode, "error", err)
+					return toolErrorResult("bd sync failed: sync busy; retry later")
+				case syncExitStuckWork:
+					telemetry.LoggerFromContext(ctx, s.log()).WarnContext(ctx, "mcp bd sync stuck",
+						"op", op, "project_id", projectID, "exit_code", bdErr.ExitCode, "error", err)
+					return toolErrorResult("bd sync failed: stuck working set; operator action required")
+				}
+			}
+		}
 		telemetry.LoggerFromContext(ctx, s.log()).WarnContext(ctx, "mcp tool failed",
 			"op", op, "project_id", projectID, "error", err)
 		return toolErrorResult(op + " failed")
 	}
+}
+
+func unwrapJSONEnvelope(out []byte) []byte {
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	raw := bytes.TrimSpace(out)
+	if err := json.Unmarshal(raw, &env); err == nil && len(env.Data) > 0 {
+		return bytes.TrimSpace(env.Data)
+	}
+	return raw
+}
+
+func mcpIssueDetailsFromJSONL(det jsonlIssueDetails) mcpIssueDetails {
+	commentCount := det.CommentCount
+	if commentCount == 0 && len(det.Comments) > 0 {
+		commentCount = len(det.Comments)
+	}
+	return mcpIssueDetails{
+		ID:                 det.ID,
+		Title:              det.Title,
+		Description:        det.Description,
+		Notes:              det.Notes,
+		Design:             det.Design,
+		AcceptanceCriteria: det.AcceptanceCriteria,
+		Status:             det.Status,
+		Priority:           det.Priority,
+		IssueType:          det.IssueType,
+		Surface:            classifySurface(det.Labels),
+		Assignee:           det.Assignee,
+		Owner:              det.Owner,
+		CreatedBy:          det.CreatedBy,
+		CreatedAt:          det.CreatedAt,
+		UpdatedAt:          det.UpdatedAt,
+		StartedAt:          det.StartedAt,
+		ClosedAt:           det.ClosedAt,
+		CloseReason:        det.CloseReason,
+		Parent:             det.Parent,
+		Labels:             slices.Clone(det.Labels),
+		Comments:           slices.Clone(det.Comments),
+		Dependencies:       slices.Clone(det.Dependencies),
+		Dependents:         slices.Clone(det.Dependents),
+		DependencyCount:    det.DependencyCount,
+		DependentCount:     det.DependentCount,
+		CommentCount:       commentCount,
+	}
+}
+
+// decodeShowIssueDetails decodes `bd show --json` output into a single typed
+// mcpIssueDetails object, unwrapping both the optional `{"data": ...}` envelope
+// and the 1-element JSON array `[{...}]` that `bd show --json` emits for GCS
+// workspaces so GCS and GitHub projects expose an identical schema.
+func decodeShowIssueDetails(out []byte) (mcpIssueDetails, error) {
+	raw := unwrapJSONEnvelope(out)
+	var det mcpIssueDetails
+	if len(raw) > 0 && raw[0] == '[' {
+		var list []mcpIssueDetails
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return mcpIssueDetails{}, fmt.Errorf("decoding bd show array: %w", err)
+		}
+		if len(list) == 0 {
+			return mcpIssueDetails{}, errMCPIssueNotFound
+		}
+		det = list[0]
+	} else {
+		if err := json.Unmarshal(raw, &det); err != nil {
+			return mcpIssueDetails{}, fmt.Errorf("decoding bd show object: %w", err)
+		}
+	}
+	det.Surface = classifySurface(det.Labels)
+	if det.CommentCount == 0 && len(det.Comments) > 0 {
+		det.CommentCount = len(det.Comments)
+	}
+	return det, nil
+}
+
+// decodeProjectStatusSummary decodes `bd status --json` output into a typed
+// mcpProjectStatusSummary, handling both `{"summary": {...}}` and flat summary
+// JSON payloads.
+func decodeProjectStatusSummary(out []byte) (mcpProjectStatusSummary, error) {
+	raw := unwrapJSONEnvelope(out)
+	var wrapped struct {
+		Summary *mcpProjectStatusSummary `json:"summary"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Summary != nil {
+		return *wrapped.Summary, nil
+	}
+	var flat mcpProjectStatusSummary
+	if err := json.Unmarshal(raw, &flat); err != nil {
+		return mcpProjectStatusSummary{}, fmt.Errorf("decoding bd status summary: %w", err)
+	}
+	return flat, nil
 }
 
 func jsonResourceResult(uri string, v any) (*mcp.ReadResourceResult, error) {
@@ -723,13 +922,7 @@ func jsonResourceResult(uri string, v any) (*mcp.ReadResourceResult, error) {
 }
 
 func decodeRawEnvelopeValue(out []byte) any {
-	var env struct {
-		Data json.RawMessage `json:"data"`
-	}
-	raw := bytes.TrimSpace(out)
-	if err := json.Unmarshal(raw, &env); err == nil && len(env.Data) > 0 {
-		raw = env.Data
-	}
+	raw := unwrapJSONEnvelope(out)
 	var decoded any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return strings.TrimSpace(string(out))

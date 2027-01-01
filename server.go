@@ -357,26 +357,7 @@ func (s *server) handleReady(w http.ResponseWriter, r *http.Request) {
 }
 
 func filterReadyIssues(issues []issue, surface, assignee string, limit int) []mcpIssueItem {
-	items := filterIssuesForMCP(issues, true, true, surface)
-	wantAssignee := strings.ToLower(strings.TrimSpace(assignee))
-	if wantAssignee != "" {
-		filtered := make([]mcpIssueItem, 0, len(items))
-		for _, item := range items {
-			got := strings.ToLower(strings.TrimSpace(item.Assignee))
-			if wantAssignee == "unassigned" {
-				if got == "" {
-					filtered = append(filtered, item)
-				}
-			} else if got == wantAssignee {
-				filtered = append(filtered, item)
-			}
-		}
-		items = filtered
-	}
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-	}
-	return items
+	return filterIssuesForMCP(issues, true, true, surface, assignee, limit)
 }
 
 func withSecurityHeaders(next http.Handler) http.Handler {

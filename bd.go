@@ -285,6 +285,7 @@ type issue struct {
 	Parent       string            `json:"parent,omitempty"`
 	Labels       []string          `json:"labels,omitempty"`
 	Dependencies []issueDependency `json:"dependencies,omitempty"`
+	CommentCount int               `json:"comment_count,omitempty"`
 }
 
 // decodeIssueList decodes enveloped `bd list --json` output.

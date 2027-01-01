@@ -470,43 +470,47 @@ func (s *jsonlSnapshot) graphIssues(includeAll bool) []issue {
 			Parent:       it.Parent,
 			Labels:       slices.Clone(it.Labels),
 			Dependencies: it.Dependencies,
+			CommentCount: it.CommentCount,
 		}
 	}
 	return out
 }
 
-func (s *jsonlSnapshot) statusSummary() map[string]any {
-	var openCnt, inProgCnt, closedCnt, blockedCnt, deferredCnt, eligibleEpics int
+func (s *jsonlSnapshot) statusSummaryStruct() mcpProjectStatusSummary {
+	var sum mcpProjectStatusSummary
+	sum.TotalIssues = len(s.all)
+	statusByID := make(map[string]string, len(s.all))
 	for _, iss := range s.all {
+		statusByID[iss.ID] = iss.Status
 		switch iss.Status {
 		case "open":
-			openCnt++
+			sum.OpenIssues++
 		case "in_progress":
-			inProgCnt++
+			sum.InProgressIssues++
 		case "closed":
-			closedCnt++
+			sum.ClosedIssues++
 		case "blocked":
-			blockedCnt++
+			sum.BlockedIssues++
 		case "deferred":
-			deferredCnt++
+			sum.DeferredIssues++
+		}
+	}
+	for _, iss := range s.graphIssues(true) {
+		if isIssueReady(iss, statusByID) {
+			sum.ReadyIssues++
 		}
 	}
 	for _, ep := range s.epics {
 		if ep.EligibleForClose {
-			eligibleEpics++
+			sum.EpicsEligibleForClosure++
 		}
 	}
+	return sum
+}
+
+func (s *jsonlSnapshot) statusSummary() map[string]any {
 	return map[string]any{
-		"summary": map[string]any{
-			"total_issues":               len(s.all),
-			"open_issues":                openCnt,
-			"in_progress_issues":         inProgCnt,
-			"closed_issues":              closedCnt,
-			"blocked_issues":             blockedCnt,
-			"deferred_issues":            deferredCnt,
-			"ready_issues":               openCnt,
-			"epics_eligible_for_closure": eligibleEpics,
-		},
+		"summary": s.statusSummaryStruct(),
 	}
 }
 

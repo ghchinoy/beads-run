@@ -525,6 +525,36 @@ func TestParseIssuesJSONLRichFields(t *testing.T) {
 	}
 }
 
+func TestJSONLSnapshot_StatusSummaryReadyIssues(t *testing.T) {
+	input := strings.Join([]string{
+		`{"id":"r-1","title":"Open blocker","status":"open","priority":1,"issue_type":"task"}`,
+		`{"id":"r-2","title":"Blocked by open r-1","status":"open","priority":1,"issue_type":"task","dependencies":[{"issue_id":"r-2","depends_on_id":"r-1","type":"blocks"}]}`,
+		`{"id":"r-3","title":"Closed blocker","status":"closed","priority":1,"issue_type":"task"}`,
+		`{"id":"r-4","title":"Unblocked because r-3 is closed","status":"open","priority":2,"issue_type":"task","dependencies":[{"issue_id":"r-4","depends_on_id":"r-3","type":"blocks"}]}`,
+		`{"id":"r-5","title":"In progress","status":"in_progress","priority":1,"issue_type":"task"}`,
+		`{"id":"r-6","title":"Explicitly blocked","status":"blocked","priority":2,"issue_type":"task"}`,
+		`{"id":"r-7","title":"Deferred","status":"deferred","priority":3,"issue_type":"task"}`,
+	}, "\n") + "\n"
+
+	snap, err := parseIssuesJSONL(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("parseIssuesJSONL: %v", err)
+	}
+	got := snap.statusSummaryStruct()
+	want := mcpProjectStatusSummary{
+		TotalIssues:      7,
+		OpenIssues:       3, // r-1, r-2, r-4
+		InProgressIssues: 1, // r-5
+		ClosedIssues:     1, // r-3
+		BlockedIssues:    1, // r-6
+		DeferredIssues:   1, // r-7
+		ReadyIssues:      2, // r-1 and r-4 only (r-2 is blocked by open r-1)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("statusSummaryStruct() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
