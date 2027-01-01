@@ -59,47 +59,11 @@ func mcpUserTokenFromContext(ctx context.Context) string {
 	return token
 }
 
-type privateNoStoreWriter struct {
-	http.ResponseWriter
-	wroteHeader bool
-}
-
-func (w *privateNoStoreWriter) enforceCacheControl() {
-	if !w.wroteHeader {
-		w.wroteHeader = true
-		w.Header().Set("Cache-Control", "private, no-store")
-	}
-}
-
-func (w *privateNoStoreWriter) WriteHeader(code int) {
-	w.enforceCacheControl()
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *privateNoStoreWriter) Write(p []byte) (int, error) {
-	w.enforceCacheControl()
-	return w.ResponseWriter.Write(p)
-}
-
-func (w *privateNoStoreWriter) Flush() {
-	w.enforceCacheControl()
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (w *privateNoStoreWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
-
 // withMCPUserToken extracts a per-request X-GitHub-Token header into r.Context()
-// so the singleton *mcp.Server never captures caller credentials across requests,
-// and enforces Cache-Control: private, no-store on responses carrying caller-scoped
-// tokens (overriding StreamableHTTPHandler's default Cache-Control header).
+// so the singleton *mcp.Server never captures caller credentials across requests.
 func withMCPUserToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if token := r.Header.Get(userTokenHeader); token != "" {
-			w = &privateNoStoreWriter{ResponseWriter: w}
 			r = r.WithContext(contextWithMCPUserToken(r.Context(), token))
 		}
 		next.ServeHTTP(w, r)
@@ -267,7 +231,9 @@ func (s *server) mcpHandler() http.Handler {
 	)
 	return rateLimit(
 		netsec.MaxBodyBytes(maxBody)(
-			withMCPUserToken(mux),
+			netsec.PrivateNoStoreMiddleware(userTokenHeader)(
+				withMCPUserToken(mux),
+			),
 		),
 	)
 }

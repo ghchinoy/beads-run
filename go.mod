@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cloud.google.com/go/storage v1.72.0
-	github.com/ghchinoy/mcpkit v0.5.0
+	github.com/ghchinoy/mcpkit v0.6.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
