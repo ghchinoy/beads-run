@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/ghchinoy/beads-run/compare/v0.3.0...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* **api,ui:** surface structured schema-migration and version-mismatch errors (beads-run-ksa) ([7c86aa8](https://github.com/ghchinoy/beads-run/commit/7c86aa82e48d24b3892f0bfef0212f90a5fdca98))
+* **ui:** upgrade @ghchinoy/lustrous-lit to v0.8.3 and fix CSP/icon/event audits ([8af4344](https://github.com/ghchinoy/beads-run/commit/8af434486cae4fd38b390e51b521378d6c51bb33))
+
+
+### Bug Fixes
+
+* **dolt:** run shared managed dolt sql-server to support Dolt 2.x remotes (beads-run-c9n) ([c2c8b24](https://github.com/ghchinoy/beads-run/commit/c2c8b24582690ba471d00de8bdeb19eb47f1613f))
+* **graph:** query remotes/origin/main for timeline and log bd JSON envelope errors (beads-run-248) ([b239433](https://github.com/ghchinoy/beads-run/commit/b2394337a818af06a811e6d9c03f2a8051983916))
+* **ui:** group Sync with project source and Refresh with view controls (beads-run-qr6) ([7fbf8c4](https://github.com/ghchinoy/beads-run/commit/7fbf8c463528a8ad172290d7b680fd4730d09654))
+
+
+### Performance Improvements
+
+* **deploy:** prebuilt bd on Debian runtime, e2-highcpu-8 Cloud Build, and GHCR release deploys (beads-run-6vp, beads-run-tsd, beads-run-ul3) ([eef768c](https://github.com/ghchinoy/beads-run/commit/eef768ce400e7b395d2c903ab4fbab3b1c6e22dd))
+
 ## [0.3.0](https://github.com/ghchinoy/beads-run/compare/v0.2.0...v0.3.0) (2026-12-05)
 
 
