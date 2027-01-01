@@ -1,26 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs>
-    <linearGradient id="beadGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4F46E5" />
-      <stop offset="100%" stop-color="#7C3AED" />
-    </linearGradient>
-    <linearGradient id="beadGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#EC4899" />
-      <stop offset="100%" stop-color="#BE185D" />
-    </linearGradient>
-    <linearGradient id="beadGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#059669" />
-    </linearGradient>
-  </defs>
-  <!-- Thread -->
-  <path d="M 20,80 C 40,30 60,70 80,20" fill="transparent" stroke="#9CA3AF" stroke-width="4" stroke-linecap="round" stroke-dasharray="6,6"/>
-  <!-- Beads -->
-  <circle cx="28" cy="62" r="14" fill="url(#beadGrad1)" stroke="#312E81" stroke-width="2"/>
-  <circle cx="50" cy="50" r="16" fill="url(#beadGrad2)" stroke="#831843" stroke-width="2"/>
-  <circle cx="72" cy="38" r="14" fill="url(#beadGrad3)" stroke="#064E3B" stroke-width="2"/>
-  <!-- Highlights -->
-  <circle cx="24" cy="58" r="4" fill="#FFFFFF" opacity="0.4"/>
-  <circle cx="45" cy="45" r="5" fill="#FFFFFF" opacity="0.4"/>
-  <circle cx="68" cy="34" r="4" fill="#FFFFFF" opacity="0.4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bg {
+      fill: #e0e7ff;
+      stroke: #c7d2fe;
+    }
+    .icon {
+      fill: none;
+      stroke: #1e1b4b;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    @media (prefers-color-scheme: dark) {
+      .bg {
+        fill: #1e2b58;
+        stroke: #33488a;
+      }
+      .icon {
+        stroke: #e0e7ff;
+      }
+    }
+  </style>
+  <rect class="bg" x="1" y="1" width="30" height="30" rx="8" stroke-width="1" />
+  <g class="icon" transform="translate(4 4)">
+    <line x1="8.5" y1="13.4" x2="15.5" y2="17.6" />
+    <line x1="15.5" y1="6.4" x2="8.5" y2="10.6" />
+    <circle cx="18" cy="5" r="2.75" />
+    <circle cx="6" cy="12" r="2.75" />
+    <circle cx="18" cy="19" r="2.75" />
+  </g>
 </svg>
