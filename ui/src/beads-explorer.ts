@@ -36,6 +36,7 @@ import {
   filterList,
   flag,
   folderOpen,
+  info,
   layers,
   lock,
   networkNode,
@@ -69,6 +70,7 @@ registerLustrousIcons({
   filterList,
   flag,
   folderOpen,
+  info,
   layers,
   lock,
   networkNode,
@@ -101,6 +103,7 @@ import '@ghchinoy/lustrous-lit/components/lustrous-tooltip';
 import type { LustrousTextInput } from '@ghchinoy/lustrous-lit/components/lustrous-text-input';
 
 import './beads-board';
+import './beads-deployment-dialog';
 import './beads-details';
 import './beads-dispatch';
 import './beads-tree';
@@ -208,10 +211,8 @@ export class BeadsExplorer extends LitElement {
       .brand-title {
         ${lustrousType('body-large-emphasized')}
       }
-      .brand-version {
-        ${lustrousType('body-small')}
+      .brand-version-label {
         font-family: var(--lustrous-font-code);
-        color: var(--lustrous-text-muted);
       }
       .spacer {
         flex: 1;
@@ -452,6 +453,7 @@ export class BeadsExplorer extends LitElement {
   @state() private schemaDriftDismissedFor = '';
   @state() private appVersion = '';
   @state() private serviceInfo: ServiceInfo | null = null;
+  @state() private deploymentDialogOpen = false;
   @state() private copiedOnboarding = false;
   @state() private refreshCadence = 60_000;
   @state() private theme: LustrousThemePreference = readLustrousThemePreference(THEME_STORAGE_KEY);
@@ -909,13 +911,6 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
-  private runtimeVersionsSummary(): string {
-    const parts: string[] = [];
-    if (this.serviceInfo?.bd_version) parts.push(`bd ${this.serviceInfo.bd_version}`);
-    if (this.serviceInfo?.dolt_version) parts.push(`Dolt ${this.serviceInfo.dolt_version}`);
-    return parts.join(' · ');
-  }
-
   private renderSchemaErrorCard(err: ApiError) {
     const isMigration = err.code === 'schema_migration_required';
     const heading = isMigration ? 'Schema migration required' : 'Schema version mismatch';
@@ -1161,12 +1156,26 @@ export class BeadsExplorer extends LitElement {
             ${renderIcon('networkNode', 's')}
           </lustrous-box>
           <span class="brand-title">Beads Explorer</span>
-          ${this.appVersion
-            ? this.runtimeVersionsSummary()
-              ? html`<lustrous-tooltip side="bottom" content=${`Supported runtime: ${this.runtimeVersionsSummary()}`}>
-                  <span class="brand-version">${this.appVersion}</span>
-                </lustrous-tooltip>`
-              : html`<span class="brand-version">${this.appVersion}</span>`
+          ${this.appVersion || this.serviceInfo
+            ? html`<lustrous-tooltip side="bottom" content="Deployment info & project onboarding">
+                <lustrous-button
+                  class="brand-version"
+                  variant="on-surface"
+                  size="xs"
+                  shape="pill"
+                  muted
+                  trailing-icon="info"
+                  aria-haspopup="dialog"
+                  aria-label=${this.appVersion
+                    ? `Deployment info and project onboarding (${this.appVersion})`
+                    : 'Deployment info and project onboarding'}
+                  @click=${() => {
+                    this.deploymentDialogOpen = true;
+                  }}
+                >
+                  <span class="brand-version-label">${this.appVersion || 'Info'}</span>
+                </lustrous-button>
+              </lustrous-tooltip>`
             : nothing}
         </div>
 
@@ -1420,6 +1429,15 @@ export class BeadsExplorer extends LitElement {
           </lustrous-switch>
         </lustrous-flex>
       </lustrous-dialog>
+      <beads-deployment-dialog
+        ?open=${this.deploymentDialogOpen}
+        .info=${this.serviceInfo}
+        .appVersion=${this.appVersion}
+        @deployment-dialog-toggle=${(e: CustomEvent<{ open: boolean }>) => {
+          if (e.target !== e.currentTarget) return;
+          this.deploymentDialogOpen = e.detail.open;
+        }}
+      ></beads-deployment-dialog>
     `;
   }
 }
