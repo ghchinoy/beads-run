@@ -126,6 +126,26 @@ func (c *projectCatalog) Projects(ctx context.Context) ([]string, error) {
 	if c.projects != nil && c.now().Sub(c.fetchedAt) < c.ttl {
 		return c.projects, nil
 	}
+	return c.fetchLocked(ctx)
+}
+
+// Refresh bypasses the cache TTL and fetches a fresh list of project names.
+func (c *projectCatalog) Refresh(ctx context.Context) ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fetchLocked(ctx)
+}
+
+// Invalidate drops the cached project list so the next Projects call re-lists.
+func (c *projectCatalog) Invalidate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.projects = nil
+}
+
+// fetchLocked lists projects from the backing lister and updates the cache.
+// Caller must hold c.mu.
+func (c *projectCatalog) fetchLocked(ctx context.Context) ([]string, error) {
 	projects, err := c.lister.ListProjects(ctx)
 	if err != nil {
 		return nil, err

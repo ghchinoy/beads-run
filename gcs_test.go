@@ -126,6 +126,61 @@ func TestProjectCatalog_PropagatesError(t *testing.T) {
 	}
 }
 
+func TestProjectCatalog_RefreshAndInvalidate(t *testing.T) {
+	lister := &fakeLister{projects: []string{"alpha"}}
+	now := time.Unix(0, 0)
+	c := newProjectCatalog(lister, time.Hour)
+	c.now = func() time.Time { return now }
+
+	// Seed cache.
+	got, err := c.Projects(t.Context())
+	if err != nil {
+		t.Fatalf("c.Projects(ctx) error = %v", err)
+	}
+	if diff := cmp.Diff([]string{"alpha"}, got); diff != "" {
+		t.Fatalf("initial c.Projects(ctx) mismatch (-want +got):\n%s", diff)
+	}
+
+	// Refresh bypasses TTL and returns newly added projects.
+	lister.projects = []string{"alpha", "beta"}
+	got, err = c.Refresh(t.Context())
+	if err != nil {
+		t.Fatalf("c.Refresh(ctx) error = %v", err)
+	}
+	if diff := cmp.Diff([]string{"alpha", "beta"}, got); diff != "" {
+		t.Errorf("c.Refresh(ctx) mismatch (-want +got):\n%s", diff)
+	}
+	if lister.calls != 2 {
+		t.Errorf("lister.calls after Refresh = %d, want 2", lister.calls)
+	}
+
+	// Failed Refresh propagates error without clobbering the cached list.
+	wantErr := errors.New("transient gcs error")
+	lister.err = wantErr
+	if _, err := c.Refresh(t.Context()); !errors.Is(err, wantErr) {
+		t.Errorf("c.Refresh(ctx) error = %v, want %v", err, wantErr)
+	}
+	lister.err = nil
+	got, err = c.Projects(t.Context())
+	if err != nil {
+		t.Fatalf("c.Projects(ctx) after failed Refresh error = %v", err)
+	}
+	if diff := cmp.Diff([]string{"alpha", "beta"}, got); diff != "" {
+		t.Errorf("cached c.Projects(ctx) after failed Refresh mismatch (-want +got):\n%s", diff)
+	}
+
+	// Invalidate forces the next Projects call to re-list.
+	lister.projects = []string{"alpha", "beta", "gamma"}
+	c.Invalidate()
+	got, err = c.Projects(t.Context())
+	if err != nil {
+		t.Fatalf("c.Projects(ctx) after Invalidate error = %v", err)
+	}
+	if diff := cmp.Diff([]string{"alpha", "beta", "gamma"}, got); diff != "" {
+		t.Errorf("c.Projects(ctx) after Invalidate mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // fakeLister is a projectLister returning canned results and counting calls.
 type fakeLister struct {
 	projects []string

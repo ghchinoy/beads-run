@@ -375,7 +375,16 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *server) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.catalog.Projects(r.Context())
+	refreshParam := r.URL.Query().Get("refresh")
+	var (
+		projects []string
+		err      error
+	)
+	if refreshParam == "1" || refreshParam == "true" {
+		projects, err = s.catalog.Refresh(r.Context())
+	} else {
+		projects, err = s.catalog.Projects(r.Context())
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "listing projects", "error", err)
 		writeError(r.Context(), w, http.StatusBadGateway, "failed to list projects")
@@ -775,6 +784,9 @@ func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.run(r.Context(), projectID, "sync", "--json")
 	if err == nil {
+		if s.catalog != nil {
+			s.catalog.Invalidate()
+		}
 		writeRaw(r.Context(), w, http.StatusOK, out)
 		return
 	}

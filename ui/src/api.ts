@@ -407,19 +407,20 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return getJSON<HealthResponse>('/healthz');
 }
 
-export async function fetchProjectCatalog(): Promise<ProjectCatalogResponse> {
+export async function fetchProjectCatalog(refresh = false): Promise<ProjectCatalogResponse> {
+  const path = refresh ? '/api/projects?refresh=1' : '/api/projects';
   const body = await getJSON<{
     projects?: string[] | null;
     github_projects?: string[] | null;
-  }>('/api/projects');
+  }>(path);
   return {
     projects: body.projects ?? [],
     github_projects: body.github_projects ?? [],
   };
 }
 
-export async function fetchProjects(): Promise<string[]> {
-  const catalog = await fetchProjectCatalog();
+export async function fetchProjects(refresh = false): Promise<string[]> {
+  const catalog = await fetchProjectCatalog(refresh);
   return catalog.projects;
 }
 

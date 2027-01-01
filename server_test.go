@@ -884,3 +884,126 @@ func TestDockerfileRuntimeVersionMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestHandleListProjects_Refresh(t *testing.T) {
+	tests := []struct {
+		name         string
+		path         string
+		wantProjects []string
+		wantCalls    int
+	}{
+		{
+			name:         "default_uses_cache",
+			path:         "/api/projects",
+			wantProjects: []string{"alpha"},
+			wantCalls:    1,
+		},
+		{
+			name:         "refresh_zero_uses_cache",
+			path:         "/api/projects?refresh=0",
+			wantProjects: []string{"alpha"},
+			wantCalls:    1,
+		},
+		{
+			name:         "refresh_one_bypasses_cache",
+			path:         "/api/projects?refresh=1",
+			wantProjects: []string{"alpha", "beta"},
+			wantCalls:    2,
+		},
+		{
+			name:         "refresh_true_bypasses_cache",
+			path:         "/api/projects?refresh=true",
+			wantProjects: []string{"alpha", "beta"},
+			wantCalls:    2,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			lister := &fakeLister{projects: []string{"alpha"}}
+			srv := &server{
+				catalog: newProjectCatalog(lister, time.Hour),
+				uiDir:   t.TempDir(),
+			}
+			handler := srv.routes()
+
+			// Warm the cache.
+			warmReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/projects", nil)
+			warmRec := httptest.NewRecorder()
+			handler.ServeHTTP(warmRec, warmReq)
+			if warmRec.Code != http.StatusOK {
+				t.Fatalf("warm GET /api/projects status = %d, want 200", warmRec.Code)
+			}
+
+			// Add a new project in the backing lister while still within TTL.
+			lister.projects = []string{"alpha", "beta"}
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d, want 200 (body %q)", tc.path, rec.Code, rec.Body.String())
+			}
+			var got struct {
+				Projects []string `json:"projects"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("unmarshaling response: %v", err)
+			}
+			if diff := cmp.Diff(tc.wantProjects, got.Projects); diff != "" {
+				t.Errorf("GET %s projects mismatch (-want +got):\n%s", tc.path, diff)
+			}
+			if lister.calls != tc.wantCalls {
+				t.Errorf("GET %s lister.calls = %d, want %d", tc.path, lister.calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestHandleSync_InvalidatesProjectCatalog(t *testing.T) {
+	lister := &fakeLister{projects: []string{"proj"}}
+	runner := &fakeRunner{results: map[string]fakeResult{"sync": {out: []byte(`{"data":{}}`)}}}
+	srv := &server{
+		catalog: newProjectCatalog(lister, time.Hour),
+		workspaces: newWorkspaceManager(t.TempDir(),
+			gcsLocation{Bucket: "bucket", Prefix: "base/"}.ProjectURI, runner, time.Hour),
+		runner: runner,
+		uiDir:  t.TempDir(),
+	}
+	handler := srv.routes()
+
+	// Warm catalog cache.
+	warmReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/projects", nil)
+	warmRec := httptest.NewRecorder()
+	handler.ServeHTTP(warmRec, warmReq)
+	if warmRec.Code != http.StatusOK {
+		t.Fatalf("warm GET /api/projects status = %d, want 200", warmRec.Code)
+	}
+
+	// Simulate newly onboarded project in GCS and trigger sync.
+	lister.projects = []string{"proj", "new-proj"}
+	syncReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/projects/proj/sync", nil)
+	syncRec := httptest.NewRecorder()
+	handler.ServeHTTP(syncRec, syncReq)
+	if syncRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/projects/proj/sync status = %d, want 200 (body %q)", syncRec.Code, syncRec.Body.String())
+	}
+
+	// Subsequent GET /api/projects without ?refresh=1 should now see new-proj.
+	listReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/projects", nil)
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/projects status = %d, want 200", listRec.Code)
+	}
+	var got struct {
+		Projects []string `json:"projects"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshaling response: %v", err)
+	}
+	if diff := cmp.Diff([]string{"proj", "new-proj"}, got.Projects); diff != "" {
+		t.Errorf("GET /api/projects after sync mismatch (-want +got):\n%s", diff)
+	}
+}

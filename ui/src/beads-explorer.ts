@@ -469,6 +469,7 @@ export class BeadsExplorer extends LitElement {
   @state() private refreshKey = 0;
 
   private refreshTimer?: number;
+  private catalogRefreshing = false;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -748,17 +749,65 @@ export class BeadsExplorer extends LitElement {
     setLustrousTheme(pref, { storageKey: THEME_STORAGE_KEY });
   }
 
+  private async refreshProjectCatalog(force = true): Promise<string[]> {
+    const prevProjects = this.projects;
+    const catalog = await fetchProjectCatalog(force);
+    const added = catalog.projects.filter((p) => !prevProjects.includes(p));
+    if (!stringArraysEqual(this.projects, catalog.projects)) {
+      this.projects = catalog.projects;
+    }
+    if (!stringArraysEqual(this.githubProjects, catalog.github_projects)) {
+      this.githubProjects = catalog.github_projects;
+    }
+    return added;
+  }
+
+  private async refreshCatalogSilently() {
+    if (this.catalogRefreshing) return;
+    this.catalogRefreshing = true;
+    try {
+      await this.refreshProjectCatalog(true);
+    } catch {
+      // Non-fatal: keep showing the last known project list when opening the menu.
+    } finally {
+      this.catalogRefreshing = false;
+    }
+  }
+
+  private onProjectMenuToggle(e: CustomEvent<{ open: boolean }>) {
+    if (e.target !== e.currentTarget || !e.detail.open) return;
+    void this.refreshCatalogSilently();
+  }
+
   private async onSync() {
-    if (!this.projectId) return;
     this.syncing = true;
     this.notice = '';
     try {
-      await syncProject(this.projectId);
-      this.notice = isGitHubProjectId(this.projectId)
-        ? 'Pulled latest .beads/issues.jsonl from GitHub.'
-        : 'Synced project with GCS Dolt remote.';
-      await this.loadIssues(true);
+      if (this.projectId) {
+        await syncProject(this.projectId);
+        let added: string[] = [];
+        try {
+          added = await this.refreshProjectCatalog(true);
+        } catch {
+          // Non-fatal: the project sync itself succeeded; keep existing project list.
+        }
+        const baseNotice = isGitHubProjectId(this.projectId)
+          ? 'Pulled latest .beads/issues.jsonl from GitHub.'
+          : 'Synced project with GCS Dolt remote.';
+        this.notice = formatSyncNotice(baseNotice, added);
+        await this.loadIssues(true);
+      } else {
+        const added = await this.refreshProjectCatalog(true);
+        this.error = '';
+        this.notice =
+          added.length > 0
+            ? formatSyncNotice('Refreshed GCS project list.', added)
+            : 'Refreshed GCS project list. No new projects found.';
+      }
     } catch (e) {
+      if (this.projectId) {
+        void this.refreshCatalogSilently();
+      }
       if (isSchemaApiError(e)) {
         this.schemaError = e;
         this.error = '';
@@ -1141,13 +1190,13 @@ export class BeadsExplorer extends LitElement {
         ? 'Pull GitHub'
         : 'Sync remote';
     const syncTooltip = !this.projectId
-      ? 'Select a project to sync with its remote source'
+      ? 'Refresh the GCS project list to discover newly onboarded projects'
       : isGitHub
-        ? 'Bypass cache and pull the latest .beads/issues.jsonl from GitHub'
-        : 'Run remote Dolt sync (pull, recompute blocked flags, and push to GCS)';
+        ? 'Pull the latest .beads/issues.jsonl from GitHub and refresh the GCS project list'
+        : 'Force immediate bd sync with the GCS Dolt remote and refresh the GCS project list to discover newly onboarded projects';
     const refreshTooltip = !this.projectId
-      ? 'Select a project to reload its issues'
-      : 'Reload the current view from the server without running a remote sync';
+      ? 'Select a project to reload its current view'
+      : 'Reload the current view’s issues, graph, or timeline from the server (does not run bd sync)';
 
     return html`
       <header class="topbar">
@@ -1180,7 +1229,13 @@ export class BeadsExplorer extends LitElement {
         </div>
 
         <div class="project-controls" role="group" aria-label="Project source">
-          <lustrous-menu label="Select project" width="max-content" max-height="available" .items=${this.projectMenuItems()}>
+          <lustrous-menu
+            label="Select project"
+            width="max-content"
+            max-height="available"
+            .items=${this.projectMenuItems()}
+            @lustrous-toggle=${this.onProjectMenuToggle}
+          >
             <lustrous-button
               slot="trigger"
               variant="tonal"
@@ -1219,10 +1274,10 @@ export class BeadsExplorer extends LitElement {
               variant="outline"
               size="s"
               icon="sync"
-              title=${!this.projectId || this.syncing || this.loading ? syncTooltip : nothing}
+              title=${this.syncing || this.loading ? syncTooltip : nothing}
               aria-label=${syncLabel}
               aria-busy=${this.syncing ? 'true' : 'false'}
-              ?disabled=${!this.projectId || this.syncing || this.loading}
+              ?disabled=${this.syncing || this.loading}
               @click=${this.onSync}
             >
               ${syncLabel}
@@ -1466,6 +1521,16 @@ function githubRepoShortName(projectId: string): string {
   if (!isGitHubProjectId(projectId)) return '';
   const parts = projectId.slice(3).split(':');
   return parts.length >= 2 ? parts[1] : '';
+}
+
+function stringArraysEqual(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function formatSyncNotice(base: string, added: string[]): string {
+  if (added.length === 0) return base;
+  if (added.length === 1) return `${base} Found new project: ${added[0]}.`;
+  return `${base} Found ${added.length} new projects: ${added.join(', ')}.`;
 }
 
 function errorMessage(e: unknown): string {
