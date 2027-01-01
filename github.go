@@ -162,29 +162,44 @@ func parseWatchedGitHubRepos(csv string) ([]ghRepo, error) {
 	return out, nil
 }
 
+// githubComment matches the comment objects stored in .beads/issues.jsonl and
+// returned by `bd show --json`.
+type githubComment struct {
+	ID        any    `json:"id,omitempty"`
+	IssueID   string `json:"issue_id,omitempty"`
+	Author    string `json:"author,omitempty"`
+	Text      string `json:"text,omitempty"`
+	Body      string `json:"body,omitempty"`
+	CreatedAt string `json:"created_at,omitempty"`
+}
+
 // jsonlIssue is the full issue record stored in .beads/issues.jsonl and served
 // to the UI for GitHub-backed projects.
 type jsonlIssue struct {
-	ID              string            `json:"id"`
-	Title           string            `json:"title"`
-	Description     string            `json:"description,omitempty"`
-	Status          string            `json:"status"`
-	Priority        int               `json:"priority"`
-	IssueType       string            `json:"issue_type"`
-	Assignee        string            `json:"assignee,omitempty"`
-	Owner           string            `json:"owner,omitempty"`
-	CreatedBy       string            `json:"created_by,omitempty"`
-	CreatedAt       string            `json:"created_at,omitempty"`
-	UpdatedAt       string            `json:"updated_at,omitempty"`
-	StartedAt       string            `json:"started_at,omitempty"`
-	ClosedAt        string            `json:"closed_at,omitempty"`
-	CloseReason     string            `json:"close_reason,omitempty"`
-	Parent          string            `json:"parent,omitempty"`
-	Labels          []string          `json:"labels,omitempty"`
-	Dependencies    []issueDependency `json:"dependencies,omitempty"`
-	DependencyCount int               `json:"dependency_count"`
-	DependentCount  int               `json:"dependent_count"`
-	CommentCount    int               `json:"comment_count"`
+	ID                 string            `json:"id"`
+	Title              string            `json:"title"`
+	Description        string            `json:"description,omitempty"`
+	Notes              string            `json:"notes,omitempty"`
+	Design             string            `json:"design,omitempty"`
+	AcceptanceCriteria string            `json:"acceptance_criteria,omitempty"`
+	Status             string            `json:"status"`
+	Priority           int               `json:"priority"`
+	IssueType          string            `json:"issue_type"`
+	Assignee           string            `json:"assignee,omitempty"`
+	Owner              string            `json:"owner,omitempty"`
+	CreatedBy          string            `json:"created_by,omitempty"`
+	CreatedAt          string            `json:"created_at,omitempty"`
+	UpdatedAt          string            `json:"updated_at,omitempty"`
+	StartedAt          string            `json:"started_at,omitempty"`
+	ClosedAt           string            `json:"closed_at,omitempty"`
+	CloseReason        string            `json:"close_reason,omitempty"`
+	Parent             string            `json:"parent,omitempty"`
+	Labels             []string          `json:"labels,omitempty"`
+	Dependencies       []issueDependency `json:"dependencies,omitempty"`
+	Comments           []githubComment   `json:"comments,omitempty"`
+	DependencyCount    int               `json:"dependency_count"`
+	DependentCount     int               `json:"dependent_count"`
+	CommentCount       int               `json:"comment_count"`
 }
 
 // relatedIssue matches the dependency/dependent objects returned by `bd show --json`.
@@ -288,6 +303,9 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 				Type:        depParentChild,
 			})
 		}
+		if len(iss.Comments) > iss.CommentCount {
+			iss.CommentCount = len(iss.Comments)
+		}
 		if _, exists := byID[iss.ID]; !exists {
 			all = append(all, iss)
 		}
@@ -369,12 +387,17 @@ func parseIssuesJSONL(r io.Reader) (*jsonlSnapshot, error) {
 		epics = []epicStatusRow{}
 	}
 
-	// Omit free-form descriptions on list responses to match `bd list --brief`,
-	// while details (/issues/{id}) and epics keep the full record.
+	// Omit free-form descriptions, notes, design, acceptance criteria, and
+	// comments on list responses to match `bd list --brief`, while details
+	// (/issues/{id}) and epics keep the full record.
 	briefAll := make([]jsonlIssue, len(all))
 	briefOpen := make([]jsonlIssue, 0, len(open))
 	for i, iss := range all {
 		iss.Description = ""
+		iss.Notes = ""
+		iss.Design = ""
+		iss.AcceptanceCriteria = ""
+		iss.Comments = nil
 		briefAll[i] = iss
 		if isOpenStatus(iss.Status) {
 			briefOpen = append(briefOpen, iss)

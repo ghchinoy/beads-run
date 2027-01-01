@@ -7,7 +7,7 @@ import '@ghchinoy/lustrous-lit/components/lustrous-flex';
 import '@ghchinoy/lustrous-lit/components/lustrous-text';
 import '@ghchinoy/lustrous-lit/components/lustrous-timeline';
 
-import type { IssueDetails, RelatedIssue } from './api';
+import type { IssueComment, IssueDetails, RelatedIssue } from './api';
 import {
   IssueSelectEvent,
   formatDate,
@@ -82,6 +82,41 @@ export class BeadsDetails extends LitElement {
         white-space: nowrap;
         flex: 1;
       }
+      ul.comments {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--lustrous-space-s);
+      }
+      .comment-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lustrous-space-xs);
+        padding: var(--lustrous-space-s) var(--lustrous-space-m);
+        border-radius: var(--lustrous-radius-m);
+        background: var(--lustrous-color-surface-container-low);
+        border: 1px solid var(--lustrous-color-on-surface-low);
+        overflow-wrap: anywhere;
+      }
+      .comment-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--lustrous-space-s);
+        flex-wrap: wrap;
+      }
+      .comment-author {
+        ${lustrousType('body-small-emphasized')}
+        color: var(--lustrous-color-on-surface);
+        overflow-wrap: anywhere;
+      }
+      .comment-time {
+        ${lustrousType('body-small')}
+        color: var(--lustrous-text-muted);
+        flex-shrink: 0;
+      }
     `,
   ];
 
@@ -91,6 +126,56 @@ export class BeadsDetails extends LitElement {
     const formatted = formatDate(value);
     if (!formatted) return html`<lustrous-text variant="body-small" muted>N/A</lustrous-text>`;
     return html`<lustrous-text variant="body-small">${formatted}</lustrous-text>`;
+  }
+
+  private renderTextSection(title: string, content?: string) {
+    const trimmed = content?.trim();
+    if (!trimmed) return nothing;
+    return html`
+      <lustrous-box>
+        <lustrous-text variant="body-medium-emphasized" heading="3" block margin-bottom="xs">
+          ${title}
+        </lustrous-text>
+        <lustrous-box
+          background="surface-container-low"
+          border
+          border-radius="m"
+          padding="m"
+          overflow-wrap="anywhere"
+        >
+          <lustrous-text variant="body-medium" wrap="pre-wrap" block>${trimmed}</lustrous-text>
+        </lustrous-box>
+      </lustrous-box>
+    `;
+  }
+
+  private renderComments(comments?: IssueComment[]) {
+    if (!comments?.length) return nothing;
+    return html`
+      <lustrous-box>
+        <lustrous-flex align="center" gap="s" margin-bottom="s">
+          <lustrous-text variant="body-medium-emphasized" heading="3">Comments</lustrous-text>
+          <lustrous-badge tone="default">${comments.length}</lustrous-badge>
+        </lustrous-flex>
+        <ul class="comments">
+          ${comments.map((c) => {
+            const body = (c.text ?? c.body ?? '').trim();
+            const timestamp = formatDate(c.created_at);
+            return html`
+              <li class="comment-card">
+                <div class="comment-header">
+                  <span class="comment-author">${c.author || 'Unknown'}</span>
+                  ${timestamp ? html`<span class="comment-time">${timestamp}</span>` : nothing}
+                </div>
+                ${body
+                  ? html`<lustrous-text variant="body-small" wrap="pre-wrap" block>${body}</lustrous-text>`
+                  : html`<lustrous-text variant="body-small" muted block>Empty comment.</lustrous-text>`}
+              </li>
+            `;
+          })}
+        </ul>
+      </lustrous-box>
+    `;
   }
 
   private renderLifecycle(issue: IssueDetails) {
@@ -227,6 +312,11 @@ export class BeadsDetails extends LitElement {
             ? html`<lustrous-text variant="body-medium" wrap="pre-wrap" block>${issue.description}</lustrous-text>`
             : html`<lustrous-text variant="body-medium" muted block>No description provided.</lustrous-text>`}
         </lustrous-box>
+
+        ${this.renderTextSection('Design', issue.design)}
+        ${this.renderTextSection('Acceptance Criteria', issue.acceptance_criteria)}
+        ${this.renderTextSection('Notes', issue.notes)}
+        ${this.renderComments(issue.comments)}
 
         ${this.renderLifecycle(issue)}
         ${this.renderRelated('Depends on', issue.dependencies)}

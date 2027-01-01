@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,7 +117,7 @@ func TestParseWatchedGitHubRepos(t *testing.T) {
 func TestGitHubServerRoutes(t *testing.T) {
 	const sampleJSONL = `
 {"_type":"issue","id":"gh-epic","title":"Epic One","status":"open","priority":1,"issue_type":"epic"}
-{"_type":"issue","id":"gh-1","title":"Open Task","description":"Detailed body omitted from list","status":"open","priority":2,"issue_type":"task","labels":["surface:local-only","verify:cloud-gated"],"dependencies":[{"issue_id":"gh-1","depends_on_id":"gh-epic","type":"parent-child"},{"issue_id":"gh-1","depends_on_id":"gh-2","type":"blocks"}]}
+{"_type":"issue","id":"gh-1","title":"Open Task","description":"Detailed body omitted from list","notes":"Working notes for gh-1","design":"Architecture design for gh-1","acceptance_criteria":"1. Renders cleanly\n2. Passes tests","status":"open","priority":2,"issue_type":"task","labels":["surface:local-only","verify:cloud-gated"],"dependencies":[{"issue_id":"gh-1","depends_on_id":"gh-epic","type":"parent-child"},{"issue_id":"gh-1","depends_on_id":"gh-2","type":"blocks"}],"comments":[{"id":"c-uuid-1","issue_id":"gh-1","author":"alice","text":"First comment body","created_at":"2026-10-06T06:05:40Z"}],"comment_count":1}
 {"_type":"issue","id":"gh-2","title":"Closed Blocker","status":"closed","priority":1,"issue_type":"bug","dependencies":[{"issue_id":"gh-2","depends_on_id":"gh-epic","type":"parent-child"}]}
 `
 	var hits atomic.Int32
@@ -212,6 +213,28 @@ func TestGitHubServerRoutes(t *testing.T) {
 			path:       "/api/projects/gh:acme:demo/issues/gh-1",
 			wantStatus: http.StatusOK,
 			wantBody:   `"description":"Detailed body omitted from list"`,
+		},
+		{
+			name:       "github_show_issue_preserves_notes_design_acceptance_and_comments",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:demo/issues/gh-1",
+			wantStatus: http.StatusOK,
+			wantBody:   `"notes":"Working notes for gh-1","design":"Architecture design for gh-1","acceptance_criteria":"1. Renders cleanly\n2. Passes tests"`,
+		},
+		{
+			name:       "github_show_issue_preserves_comments_array",
+			method:     "GET",
+			path:       "/api/projects/gh:acme:demo/issues/gh-1",
+			wantStatus: http.StatusOK,
+			wantBody:   `"comments":[{"id":"c-uuid-1","issue_id":"gh-1","author":"alice","text":"First comment body","created_at":"2026-10-06T06:05:40Z"}]`,
+		},
+		{
+			name:           "github_open_issues_omits_notes_and_comments",
+			method:         "GET",
+			path:           "/api/projects/gh:acme:demo/issues",
+			wantStatus:     http.StatusOK,
+			wantBody:       `"comment_count":1`,
+			wantNotContain: `First comment body`,
 		},
 		{
 			name:       "github_show_issue_includes_synthesized_parent_and_dependents",
@@ -358,6 +381,147 @@ func TestCheckGitHubRedirect(t *testing.T) {
 	manyVia := []*http.Request{originReq, originReq, originReq, originReq, originReq}
 	if err := checkGitHubRedirect(crossHostReq, manyVia); err == nil {
 		t.Errorf("checkGitHubRedirect(5 hops) error = nil, want redirect limit error")
+	}
+}
+
+func TestParseIssuesJSONLRichFields(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		issueID     string
+		wantDetails jsonlIssueDetails
+		wantBrief   jsonlIssue
+	}{
+		{
+			name:    "notes_design_acceptance_and_uuid_comments",
+			input:   `{"_type":"issue","id":"gh-rich","title":"Rich Issue","description":"Desc","notes":"Some notes","design":"Some design","acceptance_criteria":"Must pass","status":"open","priority":1,"issue_type":"feature","comments":[{"id":"a8b2dcc6-f708-5cb4-9a34-1ecda4e2ba9f","issue_id":"gh-rich","author":"agent:implementer","text":"Looks good\nline 2","created_at":"2026-10-06T06:05:40Z"}],"comment_count":1}`,
+			issueID: "gh-rich",
+			wantDetails: jsonlIssueDetails{
+				jsonlIssue: jsonlIssue{
+					ID:                 "gh-rich",
+					Title:              "Rich Issue",
+					Description:        "Desc",
+					Notes:              "Some notes",
+					Design:             "Some design",
+					AcceptanceCriteria: "Must pass",
+					Status:             "open",
+					Priority:           1,
+					IssueType:          "feature",
+					Comments: []githubComment{
+						{
+							ID:        "a8b2dcc6-f708-5cb4-9a34-1ecda4e2ba9f",
+							IssueID:   "gh-rich",
+							Author:    "agent:implementer",
+							Text:      "Looks good\nline 2",
+							CreatedAt: "2026-10-06T06:05:40Z",
+						},
+					},
+					CommentCount: 1,
+				},
+				Dependencies: []relatedIssue{},
+			},
+			wantBrief: jsonlIssue{
+				ID:           "gh-rich",
+				Title:        "Rich Issue",
+				Status:       "open",
+				Priority:     1,
+				IssueType:    "feature",
+				CommentCount: 1,
+			},
+		},
+		{
+			name:    "numeric_comment_id_and_inferred_comment_count",
+			input:   `{"_type":"issue","id":"gh-legacy","title":"Legacy Issue","status":"open","priority":2,"issue_type":"task","comments":[{"id":42,"issue_id":"gh-legacy","author":"bob","body":"Legacy body field","created_at":"2026-09-01T12:00:00Z"}]}`,
+			issueID: "gh-legacy",
+			wantDetails: jsonlIssueDetails{
+				jsonlIssue: jsonlIssue{
+					ID:        "gh-legacy",
+					Title:     "Legacy Issue",
+					Status:    "open",
+					Priority:  2,
+					IssueType: "task",
+					Comments: []githubComment{
+						{
+							ID:        float64(42),
+							IssueID:   "gh-legacy",
+							Author:    "bob",
+							Body:      "Legacy body field",
+							CreatedAt: "2026-09-01T12:00:00Z",
+						},
+					},
+					CommentCount: 1,
+				},
+				Dependencies: []relatedIssue{},
+			},
+			wantBrief: jsonlIssue{
+				ID:           "gh-legacy",
+				Title:        "Legacy Issue",
+				Status:       "open",
+				Priority:     2,
+				IssueType:    "task",
+				CommentCount: 1,
+			},
+		},
+		{
+			name:    "empty_optional_fields_omitted_cleanly",
+			input:   `{"_type":"issue","id":"gh-min","title":"Minimal","status":"open","priority":3,"issue_type":"chore"}`,
+			issueID: "gh-min",
+			wantDetails: jsonlIssueDetails{
+				jsonlIssue: jsonlIssue{
+					ID:        "gh-min",
+					Title:     "Minimal",
+					Status:    "open",
+					Priority:  3,
+					IssueType: "chore",
+				},
+				Dependencies: []relatedIssue{},
+			},
+			wantBrief: jsonlIssue{
+				ID:        "gh-min",
+				Title:     "Minimal",
+				Status:    "open",
+				Priority:  3,
+				IssueType: "chore",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := parseIssuesJSONL(strings.NewReader(tc.input))
+			if err != nil {
+				t.Fatalf("parseIssuesJSONL() unexpected error: %v", err)
+			}
+			gotDetails, ok := snap.details[tc.issueID]
+			if !ok {
+				t.Fatalf("snap.details[%q] not found", tc.issueID)
+			}
+			if diff := cmp.Diff(tc.wantDetails, gotDetails, cmp.AllowUnexported(jsonlIssueDetails{})); diff != "" {
+				t.Errorf("snap.details[%q] mismatch (-want +got):\n%s", tc.issueID, diff)
+			}
+			if len(snap.all) != 1 {
+				t.Fatalf("len(snap.all) = %d, want 1", len(snap.all))
+			}
+			if diff := cmp.Diff(tc.wantBrief, snap.all[0]); diff != "" {
+				t.Errorf("snap.all[0] mismatch (-want +got):\n%s", diff)
+			}
+
+			// Verify JSON round-trip of details preserves all rich fields.
+			raw, err := json.Marshal(gotDetails)
+			if err != nil {
+				t.Fatalf("json.Marshal(gotDetails) error: %v", err)
+			}
+			var roundTripped jsonlIssueDetails
+			if err := json.Unmarshal(raw, &roundTripped); err != nil {
+				t.Fatalf("json.Unmarshal(raw) error: %v", err)
+			}
+			if roundTripped.Dependencies == nil {
+				roundTripped.Dependencies = []relatedIssue{}
+			}
+			if diff := cmp.Diff(tc.wantDetails, roundTripped, cmp.AllowUnexported(jsonlIssueDetails{})); diff != "" {
+				t.Errorf("JSON round-trip mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

@@ -17,11 +17,24 @@ export interface RelatedIssue {
   dependency_type?: string;
 }
 
+/** A comment on an issue as returned by `bd show --json` or `.beads/issues.jsonl`. */
+export interface IssueComment {
+  id?: number | string;
+  issue_id?: string;
+  author?: string;
+  text?: string;
+  body?: string;
+  created_at?: string;
+}
+
 /** The fields of a bd issue that the UI uses. */
 export interface Issue {
   id: string;
   title: string;
   description?: string;
+  notes?: string;
+  design?: string;
+  acceptance_criteria?: string;
   status: string;
   priority: number;
   issue_type: string;
@@ -35,6 +48,7 @@ export interface Issue {
   close_reason?: string;
   parent?: string;
   labels?: string[];
+  comment_count?: number;
 }
 
 /** A row of `bd list --json`. */
@@ -46,6 +60,7 @@ export interface ListedIssue extends Issue {
 export interface IssueDetails extends Issue {
   dependencies?: RelatedIssue[];
   dependents?: RelatedIssue[];
+  comments?: IssueComment[];
 }
 
 /** One row of `bd epic status --json`. */
