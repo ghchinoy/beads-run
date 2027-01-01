@@ -30,6 +30,7 @@ for how GCS discovery, GitHub ingestion, and private repo authentication work.
 - [Deployment to Cloud Run (with Native IAP)](#deployment-to-cloud-run-with-native-iap)
 - [Testing](#testing)
 - [Releases](#releases)
+- [Related Projects](#related-projects)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -277,6 +278,12 @@ GoReleaser v2 ([.goreleaser.yaml](.goreleaser.yaml)):
     container images to `ghcr.io/ghchinoy/beads-run:latest` and `:X.Y.Z`.
 - Check the built binary version anytime with `./bin/beads-api -version` or
   `GET /api/info`.
+
+## Related Projects
+
+- **[watcher](https://github.com/ghchinoy/watcher)** — Native macOS desktop
+  sister app for local `.beads/` workspaces with full issue CRUD, live
+  `bd events` streaming, and local AI-agent workflows.
 
 ## Contributing
 
