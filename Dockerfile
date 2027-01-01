@@ -3,9 +3,9 @@ ARG NODE_VERSION=24
 ARG GO_VERSION=1.26
 ARG DEBIAN_VERSION=bookworm-slim
 # bd release; see https://github.com/gastownhall/beads/releases
-ARG BD_VERSION=v1.3.4
+ARG BD_VERSION=v1.5.1
 # Dolt CLI & sql-server; serves Dolt 1.x and 2.x remotes via shared local sql-server.
-ARG DOLT_VERSION=v2.8.0
+ARG DOLT_VERSION=v2.9.1
 
 # Stage 1: Build the UI.
 FROM node:${NODE_VERSION}-alpine AS ui-builder

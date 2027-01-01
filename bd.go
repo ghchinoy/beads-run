@@ -42,6 +42,7 @@ func (r execRunner) Run(ctx context.Context, dir string, args ...string) ([]byte
 	cmd.Env = append(os.Environ(),
 		"BD_JSON_ENVELOPE=1",
 		"BD_NON_INTERACTIVE=1",
+		"BD_NO_PERSONAL_REMOTES=1",
 	)
 	cmd.Env = append(cmd.Env, r.extraEnv...)
 	var stdout, stderr bytes.Buffer
@@ -142,13 +143,14 @@ func classifyBdSchemaError(err error) (bdFailureInfo, bool) {
 	if containsAnyFold(texts,
 		"refusing to auto-apply",
 		"pending schema migration",
-	) {
+		"bd will not migrate it automatically",
+	) || containsAllFold(texts, "needs ", "schema migration") {
 		return bdFailureInfo{
 			Status:      http.StatusConflict,
 			Error:       "Project database requires a schema migration before Beads Explorer can serve it.",
 			Code:        errCodeSchemaMigrationRequired,
 			Hint:        "bd refuses to auto-apply pending schema migrations on remote-backed databases. Run the migration once from the project's owning checkout and push to the federated remote.",
-			Remediation: "bd migrate schema --force && bd migrate --force && bd dolt push --no-adopt",
+			Remediation: "bd migrate schema --force && bd dolt push",
 		}, true
 	}
 	if containsAnyFold(texts,
@@ -192,6 +194,23 @@ func containsAnyFold(texts []string, needles ...string) bool {
 			if strings.Contains(lower, needle) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func containsAllFold(texts []string, needles ...string) bool {
+	for _, text := range texts {
+		lower := strings.ToLower(text)
+		matched := true
+		for _, needle := range needles {
+			if !strings.Contains(lower, needle) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
 		}
 	}
 	return false

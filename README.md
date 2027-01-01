@@ -156,7 +156,7 @@ credentials are available.
 
 ## Development
 
-Prerequisites: Go 1.26+, Node 24+, `bd` ≥ 1.3.1 and `dolt` on `PATH`, and
+Prerequisites: Go 1.26+, Node 24+, `bd` ≥ 1.5.1 and `dolt` ≥ 2.6.0 on `PATH`, and
 Application Default Credentials (`gcloud auth application-default login`).
 
 ```bash

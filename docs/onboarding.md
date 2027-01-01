@@ -44,8 +44,8 @@ project will appear in the Beads Explorer and the API at
 
 | Requirement | Check | Fix |
 |---|---|---|
-| bd ≥ 1.3.1 | `bd version` | `brew upgrade beads` or see the [bd install docs](https://github.com/steveyegge/beads) |
-| `dolt` CLI | `dolt version` | `brew install dolt` (bd uses it to clone remotes) |
+| bd ≥ 1.5.1 | `bd version` | `brew upgrade beads` or see the [bd install docs](https://github.com/steveyegge/beads) |
+| `dolt` CLI (≥ 2.6.0) | `dolt version` | `brew install dolt` (bd uses it to clone remotes) |
 | Google credentials (ADC) | `gcloud auth application-default print-access-token` | `gcloud auth application-default login` |
 | Write access to the bucket prefix | `gcloud storage ls $BASE_GCS_URI` | Ask an admin for `roles/storage.objectAdmin` on the bucket |
 | Dolt commit identity | `dolt config --global --get user.email` | `dolt config --global --add user.name "You"` and `... user.email you@example.com` |

@@ -1238,7 +1238,7 @@ export class BeadsExplorer extends LitElement {
           ? html`<lustrous-banner
               variant="warning"
               heading="Remote uses an older bd schema"
-              description="This project's GCS remote has not been migrated to the latest bd schema yet, so Beads Explorer is refreshing via clean re-clones. Run 'bd migrate --force && bd dolt push --no-adopt' from the project's owning checkout to upgrade it."
+              description="This project's GCS remote has not been migrated to the latest bd schema yet, so Beads Explorer is refreshing via clean re-clones. Run 'bd migrate schema --force && bd dolt push' from the project's owning checkout to upgrade it."
               dismissible
               @lustrous-close-request=${() => (this.schemaDriftDismissedFor = this.projectId)}
             ></lustrous-banner>`

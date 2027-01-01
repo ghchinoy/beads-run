@@ -86,11 +86,12 @@ func TestBdError_Error(t *testing.T) {
 func TestClassifyBdSchemaError(t *testing.T) {
 	exitErr := errors.New("exit status 1")
 	tests := []struct {
-		name       string
-		err        error
-		wantOK     bool
-		wantStatus int
-		wantCode   string
+		name            string
+		err             error
+		wantOK          bool
+		wantStatus      int
+		wantCode        string
+		wantRemediation string
 	}{
 		{
 			name:   "nil_error",
@@ -135,9 +136,43 @@ func TestClassifyBdSchemaError(t *testing.T) {
 				Stderr: "REFUSING TO AUTO-APPLY pending schema migration",
 				Err:    exitErr,
 			}),
-			wantOK:     true,
-			wantStatus: http.StatusConflict,
-			wantCode:   errCodeSchemaMigrationRequired,
+			wantOK:          true,
+			wantStatus:      http.StatusConflict,
+			wantCode:        errCodeSchemaMigrationRequired,
+			wantRemediation: "bd migrate schema --force && bd dolt push",
+		},
+		{
+			name: "migration_required_v1_5_refusal_in_stderr",
+			err: &bdError{
+				Args:   []string{"init", "--remote", "gs://secret-bucket/knot-discover"},
+				Stderr: "Error: database needs 9 schema migrations (v66 -> v75); bd will not migrate it automatically",
+				Err:    exitErr,
+			},
+			wantOK:          true,
+			wantStatus:      http.StatusConflict,
+			wantCode:        errCodeSchemaMigrationRequired,
+			wantRemediation: "bd migrate schema --force && bd dolt push",
+		},
+		{
+			name: "migration_required_v1_5_needs_singular",
+			err: &bdError{
+				Args:   []string{"init", "--remote", "gs://secret-bucket/beads-run"},
+				Stdout: []byte(`{"data":{"error":"needs 1 schema migration (v74 -> v75)"}}`),
+				Err:    exitErr,
+			},
+			wantOK:          true,
+			wantStatus:      http.StatusConflict,
+			wantCode:        errCodeSchemaMigrationRequired,
+			wantRemediation: "bd migrate schema --force && bd dolt push",
+		},
+		{
+			name: "schema_migration_generic_failure_not_misclassified",
+			err: &bdError{
+				Args:   []string{"init", "--remote", "gs://secret-bucket/proj"},
+				Stderr: "schema migration failed: disk full",
+				Err:    exitErr,
+			},
+			wantOK: false,
 		},
 		{
 			name: "version_mismatch_table_has_unknown_fields",
@@ -209,6 +244,9 @@ func TestClassifyBdSchemaError(t *testing.T) {
 			}
 			if got.Error == "" || got.Hint == "" || got.Remediation == "" {
 				t.Errorf("classifyBdSchemaError(%v) = %+v, want non-empty Error, Hint, and Remediation", tc.err, got)
+			}
+			if tc.wantRemediation != "" && got.Remediation != tc.wantRemediation {
+				t.Errorf("classifyBdSchemaError(%v) Remediation = %q, want %q", tc.err, got.Remediation, tc.wantRemediation)
 			}
 		})
 	}

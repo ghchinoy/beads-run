@@ -35,9 +35,9 @@ curl -s localhost:8080/api/projects | jq
 open http://localhost:8080/
 ```
 
-The image pins `bd`, `dolt`, Go, Node, and Alpine versions as build arguments
+The image pins `bd`, `dolt`, Go, Node, and Debian versions as build arguments
 at the top of the `Dockerfile`; override one with
-`container build --build-arg BD_VERSION=v1.3.4 ...`.
+`container build --build-arg BD_VERSION=v1.5.1 ...`.
 
 ## Cleanup
 
