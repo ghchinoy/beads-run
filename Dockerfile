@@ -21,6 +21,8 @@ FROM golang:${GO_VERSION}-alpine AS go-builder
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
+ARG BD_VERSION
+ARG DOLT_VERSION
 # go.mod may require a newer patch toolchain than the base image.
 ENV GOTOOLCHAIN=auto
 
@@ -29,14 +31,26 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 RUN CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
+    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE} -X main.bdVersion=${BD_VERSION} -X main.doltVersion=${DOLT_VERSION}" \
     -o beads-api .
 
 # Stage 3: Runtime image (Debian glibc runs official prebuilt bd linux/amd64 & arm64 binaries).
 FROM debian:${DEBIAN_VERSION}
 ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=none
+ARG BUILD_DATE=unknown
 ARG BD_VERSION
 ARG DOLT_VERSION
+
+LABEL org.opencontainers.image.title="beads-run" \
+      org.opencontainers.image.description="Stateless Cloud Run service and Beads Explorer UI (bd ${BD_VERSION}, Dolt ${DOLT_VERSION})" \
+      org.opencontainers.image.source="https://github.com/ghchinoy/beads-run" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      io.beads-run.bd-version="${BD_VERSION}" \
+      io.beads-run.dolt-version="${DOLT_VERSION}"
 
 RUN export DEBIAN_FRONTEND=noninteractive \
  && apt-get update \

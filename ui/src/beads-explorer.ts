@@ -376,6 +376,12 @@ export class BeadsExplorer extends LitElement {
         gap: var(--lustrous-space-s);
         color: var(--lustrous-color-on-surface);
       }
+      .schema-runtime-meta {
+        display: flex;
+        align-items: center;
+        gap: var(--lustrous-space-s);
+        flex-wrap: wrap;
+      }
       .schema-remediation {
         display: flex;
         flex-direction: column;
@@ -903,10 +909,19 @@ export class BeadsExplorer extends LitElement {
     }
   }
 
+  private runtimeVersionsSummary(): string {
+    const parts: string[] = [];
+    if (this.serviceInfo?.bd_version) parts.push(`bd ${this.serviceInfo.bd_version}`);
+    if (this.serviceInfo?.dolt_version) parts.push(`Dolt ${this.serviceInfo.dolt_version}`);
+    return parts.join(' · ');
+  }
+
   private renderSchemaErrorCard(err: ApiError) {
     const isMigration = err.code === 'schema_migration_required';
     const heading = isMigration ? 'Schema migration required' : 'Schema version mismatch';
     const badgeTone = isMigration ? 'warning' : 'error';
+    const bdVer = this.serviceInfo?.bd_version;
+    const doltVer = this.serviceInfo?.dolt_version;
 
     return html`
       <div class="schema-gate" role="alert">
@@ -924,6 +939,16 @@ export class BeadsExplorer extends LitElement {
           <lustrous-text variant="body-medium">${err.detail}</lustrous-text>
 
           ${err.hint ? html`<lustrous-text variant="body-small" muted>${err.hint}</lustrous-text>` : nothing}
+
+          ${bdVer || doltVer
+            ? html`
+                <div class="schema-runtime-meta">
+                  <lustrous-text variant="body-small" muted>Instance runtime:</lustrous-text>
+                  ${bdVer ? html`<lustrous-badge tone="default">bd ${bdVer}</lustrous-badge>` : nothing}
+                  ${doltVer ? html`<lustrous-badge tone="default">Dolt ${doltVer}</lustrous-badge>` : nothing}
+                </div>
+              `
+            : nothing}
 
           ${err.remediation
             ? html`
@@ -1136,7 +1161,13 @@ export class BeadsExplorer extends LitElement {
             ${renderIcon('networkNode', 's')}
           </lustrous-box>
           <span class="brand-title">Beads Explorer</span>
-          ${this.appVersion ? html`<span class="brand-version">${this.appVersion}</span>` : nothing}
+          ${this.appVersion
+            ? this.runtimeVersionsSummary()
+              ? html`<lustrous-tooltip side="bottom" content=${`Supported runtime: ${this.runtimeVersionsSummary()}`}>
+                  <span class="brand-version">${this.appVersion}</span>
+                </lustrous-tooltip>`
+              : html`<span class="brand-version">${this.appVersion}</span>`
+            : nothing}
         </div>
 
         <div class="project-controls" role="group" aria-label="Project source">

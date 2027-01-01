@@ -123,7 +123,7 @@ the `X-GitHub-Token` request header.
 |---|---|
 | `GET /` | Beads Explorer UI |
 | `GET /healthz` | Liveness check (`{"status":"ok","version":"..."}`, local/internal) |
-| `GET /api/info` | Cloud Run-safe service discovery (`version`, `base_gcs_uri`, `onboarding_command`, `capabilities`) |
+| `GET /api/info` | Cloud Run-safe service discovery (`version`, `bd_version`, `dolt_version`, `base_gcs_uri`, `onboarding_command`, `capabilities`) |
 | `GET /api/summary` | Single-call portfolio rollup (`open`, `ready`, `in_progress`, `blocked`, `cached`, `schema_drift`) across federated & watched projects |
 | `GET /api/projects` | `{"projects": [...], "github_projects": [...]}` from `BASE_GCS_URI` and `GITHUB_REPOS` |
 | `GET /api/projects/{id}/issues` | Open, in-progress, blocked, and deferred issues (`bd list`, no row limit) |
@@ -273,11 +273,13 @@ GoReleaser v2 ([.goreleaser.yaml](.goreleaser.yaml)):
   Release PR.
 - Merging the Release PR creates the `vX.Y.Z` tag & GitHub Release and triggers:
   - **GoReleaser** to publish cross-platform `beads-api` binaries bundled with
-    `ui/dist/` and `checksums.txt`.
+    `ui/dist/` and `checksums.txt`, and append the pinned `bd` and `dolt`
+    versions to the GitHub Release notes.
   - **Docker Buildx** to publish multi-arch (`linux/amd64`, `linux/arm64`)
-    container images to `ghcr.io/ghchinoy/beads-run:latest` and `:X.Y.Z`.
-- Check the built binary version anytime with `./bin/beads-api -version` or
-  `GET /api/info`.
+    container images to `ghcr.io/ghchinoy/beads-run:latest` and `:X.Y.Z` with
+    OCI image labels (`io.beads-run.bd-version`, `io.beads-run.dolt-version`).
+- Check the built binary and runtime versions anytime with
+  `./bin/beads-api -version` or `GET /api/info`.
 
 ## Related Projects
 

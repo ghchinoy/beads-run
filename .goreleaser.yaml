@@ -21,7 +21,7 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}} -X main.bdVersion={{ index .Env "BD_VERSION" }} -X main.doltVersion={{ index .Env "DOLT_VERSION" }}
 
 archives:
   - id: default
@@ -46,3 +46,10 @@ changelog:
 
 release:
   mode: append
+  footer: |
+    ### Supported Runtime Versions
+
+    | Dependency | Version |
+    |---|---|
+    | `bd` (beads) | `{{ or (index .Env "BD_VERSION") "see Dockerfile" }}` |
+    | `dolt` | `{{ or (index .Env "DOLT_VERSION") "see Dockerfile" }}` |

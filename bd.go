@@ -9,9 +9,57 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var semverPattern = regexp.MustCompile(`v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)`)
+
+const toolVersionTimeout = 5 * time.Second
+
+// parseToolVersion extracts the first semantic version from CLI version output
+// (such as `bd version` or `dolt version`) and normalizes it with a leading "v".
+func parseToolVersion(raw string) string {
+	m := semverPattern.FindStringSubmatch(raw)
+	if len(m) < 2 {
+		return ""
+	}
+	return "v" + m[1]
+}
+
+// detectToolVersion runs `binary args...` with a short timeout and parses its
+// semantic version. It returns "" if the binary is unavailable or fails.
+func detectToolVersion(ctx context.Context, binary string, args ...string) string {
+	probeCtx, cancel := context.WithTimeout(ctx, toolVersionTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(probeCtx, binary, args...).Output()
+	if err != nil {
+		return ""
+	}
+	return parseToolVersion(string(out))
+}
+
+// resolveRuntimeVersion prefers a detected runtime version and falls back to
+// the build-time ldflags version, normalizing either to a "v"-prefixed semver
+// when possible.
+func resolveRuntimeVersion(detected, fallback string) string {
+	if v := normalizeVersion(detected); v != "" {
+		return v
+	}
+	return normalizeVersion(fallback)
+}
+
+func normalizeVersion(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if v := parseToolVersion(raw); v != "" {
+		return v
+	}
+	return raw
+}
 
 // bdRunner runs the bd CLI in a workspace directory and returns its stdout.
 type bdRunner interface {

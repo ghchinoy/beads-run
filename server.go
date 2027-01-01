@@ -42,12 +42,14 @@ const (
 
 // server holds the dependencies shared by all HTTP handlers.
 type server struct {
-	baseGCSURI string
-	catalog    *projectCatalog
-	workspaces *workspaceManager
-	runner     bdRunner
-	github     *githubSource
-	uiDir      string
+	baseGCSURI  string
+	bdVersion   string
+	doltVersion string
+	catalog     *projectCatalog
+	workspaces  *workspaceManager
+	runner      bdRunner
+	github      *githubSource
+	uiDir       string
 }
 
 type serviceCapabilities struct {
@@ -60,6 +62,8 @@ type serviceCapabilities struct {
 type serviceInfo struct {
 	Service                 string              `json:"service"`
 	Version                 string              `json:"version"`
+	BdVersion               string              `json:"bd_version,omitempty"`
+	DoltVersion             string              `json:"dolt_version,omitempty"`
 	BaseGCSURI              string              `json:"base_gcs_uri"`
 	FederatedRemoteTemplate string              `json:"federated_remote_template"`
 	OnboardingCommand       string              `json:"onboarding_command"`
@@ -77,6 +81,8 @@ func (s *server) serviceInfoPayload() serviceInfo {
 	return serviceInfo{
 		Service:                 "beads-run",
 		Version:                 version,
+		BdVersion:               resolveRuntimeVersion(s.bdVersion, bdVersion),
+		DoltVersion:             resolveRuntimeVersion(s.doltVersion, doltVersion),
 		BaseGCSURI:              base,
 		FederatedRemoteTemplate: tmpl,
 		OnboardingCommand:       cmd,

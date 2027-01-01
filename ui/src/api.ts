@@ -386,6 +386,8 @@ export interface ServiceCapabilities {
 export interface ServiceInfo {
   service: string;
   version: string;
+  bd_version?: string;
+  dolt_version?: string;
   base_gcs_uri: string;
   federated_remote_template: string;
   onboarding_command: string;

@@ -39,9 +39,11 @@ import (
 
 // Build metadata injected via -ldflags at build time (Makefile, Dockerfile, GoReleaser).
 var (
-	version = "dev"
-	commit  = "none"
-	date    = "unknown"
+	version     = "dev"
+	commit      = "none"
+	date        = "unknown"
+	bdVersion   = ""
+	doltVersion = ""
 )
 
 // config is the service configuration, read from the environment.
@@ -132,7 +134,14 @@ func main() {
 	flag.Parse()
 
 	if *versionFlag {
-		fmt.Printf("beads-api %s (commit %s, built %s)\n", version, commit, date)
+		fmt.Printf("beads-api %s (commit %s, built %s", version, commit, date)
+		if bdVersion != "" {
+			fmt.Printf(", bd %s", bdVersion)
+		}
+		if doltVersion != "" {
+			fmt.Printf(", dolt %s", doltVersion)
+		}
+		fmt.Println(")")
 		return
 	}
 
@@ -180,16 +189,21 @@ func run(ctx context.Context, portOverride string) error {
 			"BEADS_DOLT_SERVER_PORT=" + strconv.Itoa(doltEndpoint.port),
 		}
 	}
+	runtimeBDVer := resolveRuntimeVersion(detectToolVersion(ctx, "bd", "version"), bdVersion)
+	runtimeDoltVer := resolveRuntimeVersion(detectToolVersion(ctx, "dolt", "version"), doltVersion)
+
 	workspaces := newWorkspaceManager(cfg.workspaceDir, loc.ProjectURI, runner, cfg.pullInterval)
 	workspaces.doltServer = doltEndpoint
 	workspaces.remoteRevision = lister.RemoteRevision
 	srv := &server{
-		baseGCSURI: cfg.baseURI,
-		catalog:    newProjectCatalog(lister, cfg.projectCacheTTL),
-		workspaces: workspaces,
-		runner:     runner,
-		github:     newGitHubSource(cfg.githubRepos, cfg.githubToken, cfg.pullInterval),
-		uiDir:      cfg.uiDir,
+		baseGCSURI:  cfg.baseURI,
+		bdVersion:   runtimeBDVer,
+		doltVersion: runtimeDoltVer,
+		catalog:     newProjectCatalog(lister, cfg.projectCacheTTL),
+		workspaces:  workspaces,
+		runner:      runner,
+		github:      newGitHubSource(cfg.githubRepos, cfg.githubToken, cfg.pullInterval),
+		uiDir:       cfg.uiDir,
 	}
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.port,
@@ -199,7 +213,13 @@ func run(ctx context.Context, portOverride string) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("server listening", "port", cfg.port, "base_gcs_uri", cfg.baseURI, "version", version)
+		slog.Info("server listening",
+			"port", cfg.port,
+			"base_gcs_uri", cfg.baseURI,
+			"version", version,
+			"bd_version", runtimeBDVer,
+			"dolt_version", runtimeDoltVer,
+		)
 		errCh <- httpServer.ListenAndServe()
 	}()
 

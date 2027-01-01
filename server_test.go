@@ -713,3 +713,174 @@ func TestHandleSummary_SchemaErrorCode(t *testing.T) {
 		t.Errorf("project.Error = %q, want substring %q", got.Error, "schema migration")
 	}
 }
+
+func TestParseToolVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "bd_version_output", raw: "bd version 1.5.1 (cdca88866: main@cdca88866aa1)\n", want: "v1.5.1"},
+		{name: "dolt_version_output", raw: "dolt version 2.9.1\n", want: "v2.9.1"},
+		{name: "v_prefixed_semver", raw: "v1.5.1", want: "v1.5.1"},
+		{name: "prerelease_semver", raw: "bd version 1.6.0-rc.1", want: "v1.6.0-rc.1"},
+		{name: "empty", raw: "", want: ""},
+		{name: "no_semver", raw: "unknown build", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseToolVersion(tc.raw); got != tc.want {
+				t.Errorf("parseToolVersion(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveRuntimeVersion(t *testing.T) {
+	tests := []struct {
+		name     string
+		detected string
+		fallback string
+		want     string
+	}{
+		{name: "prefers_detected", detected: "1.5.1", fallback: "v1.5.0", want: "v1.5.1"},
+		{name: "falls_back_to_build_ldflags", detected: "", fallback: "v2.9.1", want: "v2.9.1"},
+		{name: "normalizes_fallback_semver", detected: "", fallback: "2.9.1", want: "v2.9.1"},
+		{name: "preserves_non_semver_fallback", detected: "", fallback: "dev", want: "dev"},
+		{name: "both_empty", detected: "", fallback: "", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveRuntimeVersion(tc.detected, tc.fallback); got != tc.want {
+				t.Errorf("resolveRuntimeVersion(%q, %q) = %q, want %q", tc.detected, tc.fallback, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHandleInfo_RuntimeVersions(t *testing.T) {
+	tests := []struct {
+		name        string
+		srvBD       string
+		srvDolt     string
+		buildBD     string
+		buildDolt   string
+		wantBD      string
+		wantDolt    string
+		wantHasKeys bool
+	}{
+		{
+			name:        "server_detected_versions",
+			srvBD:       "v1.5.1",
+			srvDolt:     "v2.9.1",
+			buildBD:     "v1.4.0",
+			buildDolt:   "v2.8.0",
+			wantBD:      "v1.5.1",
+			wantDolt:    "v2.9.1",
+			wantHasKeys: true,
+		},
+		{
+			name:        "falls_back_to_build_ldflags",
+			buildBD:     "v1.5.1",
+			buildDolt:   "v2.9.1",
+			wantBD:      "v1.5.1",
+			wantDolt:    "v2.9.1",
+			wantHasKeys: true,
+		},
+		{
+			name:        "omits_when_unknown",
+			wantHasKeys: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			origBD, origDolt := bdVersion, doltVersion
+			bdVersion, doltVersion = tc.buildBD, tc.buildDolt
+			t.Cleanup(func() {
+				bdVersion, doltVersion = origBD, origDolt
+			})
+
+			srv := newTestServer(t, &fakeRunner{})
+			srv.baseGCSURI = "gs://test-bucket/beads"
+			srv.bdVersion = tc.srvBD
+			srv.doltVersion = tc.srvDolt
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/info", nil)
+			rec := httptest.NewRecorder()
+			srv.routes().ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /api/info status = %d, want 200 (body %q)", rec.Code, rec.Body.String())
+			}
+
+			var got serviceInfo
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("unmarshaling /api/info: %v", err)
+			}
+			want := serviceInfo{
+				Service:                 "beads-run",
+				Version:                 version,
+				BdVersion:               tc.wantBD,
+				DoltVersion:             tc.wantDolt,
+				BaseGCSURI:              srv.baseGCSURI,
+				FederatedRemoteTemplate: srv.baseGCSURI + "/<project_id>",
+				OnboardingCommand:       "bd dolt remote add origin " + srv.baseGCSURI + "/<project_id> && bd dolt push --no-adopt",
+				Capabilities: serviceCapabilities{
+					GCSFederated:   true,
+					GitHubJSONL:    true,
+					DoltTimeTravel: true,
+					MCPHTTP:        true,
+				},
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("GET /api/info mismatch (-want +got):\n%s", diff)
+			}
+
+			body := rec.Body.String()
+			if tc.wantHasKeys {
+				if !strings.Contains(body, `"bd_version"`) || !strings.Contains(body, `"dolt_version"`) {
+					t.Errorf("GET /api/info body = %s, want bd_version and dolt_version keys", body)
+				}
+			} else {
+				if strings.Contains(body, `"bd_version"`) || strings.Contains(body, `"dolt_version"`) {
+					t.Errorf("GET /api/info body = %s, want bd_version and dolt_version omitted when empty", body)
+				}
+			}
+		})
+	}
+}
+
+func TestDockerfileRuntimeVersionMetadata(t *testing.T) {
+	data, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatalf("reading Dockerfile: %v", err)
+	}
+	content := string(data)
+
+	var gotBD, gotDolt string
+	for line := range strings.SplitSeq(content, "\n") {
+		if v, ok := strings.CutPrefix(line, "ARG BD_VERSION="); ok {
+			gotBD = strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(line, "ARG DOLT_VERSION="); ok {
+			gotDolt = strings.TrimSpace(v)
+		}
+	}
+	if gotBD == "" || parseToolVersion(gotBD) != gotBD {
+		t.Errorf("Dockerfile ARG BD_VERSION = %q, want v-prefixed semver", gotBD)
+	}
+	if gotDolt == "" || parseToolVersion(gotDolt) != gotDolt {
+		t.Errorf("Dockerfile ARG DOLT_VERSION = %q, want v-prefixed semver", gotDolt)
+	}
+	for _, wantSubstr := range []string{
+		`io.beads-run.bd-version="${BD_VERSION}"`,
+		`io.beads-run.dolt-version="${DOLT_VERSION}"`,
+		`-X main.bdVersion=${BD_VERSION}`,
+		`-X main.doltVersion=${DOLT_VERSION}`,
+	} {
+		if !strings.Contains(content, wantSubstr) {
+			t.Errorf("Dockerfile missing expected metadata wiring %q", wantSubstr)
+		}
+	}
+}

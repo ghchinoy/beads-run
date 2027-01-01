@@ -50,6 +50,16 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
+      - name: Extract pinned runtime versions
+        id: runtime
+        run: |
+          bd_version=$(awk -F= '/^ARG BD_VERSION=/{print $2; exit}' Dockerfile)
+          dolt_version=$(awk -F= '/^ARG DOLT_VERSION=/{print $2; exit}' Dockerfile)
+          test -n "${bd_version}"
+          test -n "${dolt_version}"
+          echo "bd_version=${bd_version}" >> "$GITHUB_OUTPUT"
+          echo "dolt_version=${dolt_version}" >> "$GITHUB_OUTPUT"
+
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
@@ -57,6 +67,8 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BD_VERSION: ${{ steps.runtime.outputs.bd_version }}
+          DOLT_VERSION: ${{ steps.runtime.outputs.dolt_version }}
 
   docker-build:
     needs: release-please
@@ -82,7 +94,14 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
+          bd_version=$(awk -F= '/^ARG BD_VERSION=/{print $2; exit}' Dockerfile)
+          dolt_version=$(awk -F= '/^ARG DOLT_VERSION=/{print $2; exit}' Dockerfile)
+          test -n "${bd_version}"
+          test -n "${dolt_version}"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "bd_version=${bd_version}" >> "$GITHUB_OUTPUT"
+          echo "dolt_version=${dolt_version}" >> "$GITHUB_OUTPUT"
           echo "slug=${PLATFORM//\//-}" >> "$GITHUB_OUTPUT"
           echo "image=$(echo "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
@@ -99,6 +118,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.vars.outputs.image }}
+          labels: |
+            org.opencontainers.image.description=Stateless Cloud Run service and Beads Explorer UI (bd ${{ steps.vars.outputs.bd_version }}, Dolt ${{ steps.vars.outputs.dolt_version }})
+            io.beads-run.bd-version=${{ steps.vars.outputs.bd_version }}
+            io.beads-run.dolt-version=${{ steps.vars.outputs.dolt_version }}
 
       - name: Build and push image by digest
         id: build
@@ -111,6 +134,7 @@ jobs:
           build-args: |
             VERSION=${{ env.TARGET_TAG }}
             COMMIT=${{ steps.vars.outputs.sha }}
+            BUILD_DATE=${{ steps.vars.outputs.build_date }}
           cache-from: type=gha,scope=${{ steps.vars.outputs.slug }}
           cache-to: type=gha,mode=max,scope=${{ steps.vars.outputs.slug }}
 

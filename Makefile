@@ -1,7 +1,9 @@
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
-DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-LDFLAGS  = -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
+VERSION      ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT       ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE         ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+BD_VERSION   ?= $(shell awk -F= '/^ARG BD_VERSION=/{print $$2; exit}' Dockerfile)
+DOLT_VERSION ?= $(shell awk -F= '/^ARG DOLT_VERSION=/{print $$2; exit}' Dockerfile)
+LDFLAGS       = -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE) -X main.bdVersion=$(BD_VERSION) -X main.doltVersion=$(DOLT_VERSION)
 
 .PHONY: all build build-ui build-go run test vet lint fmt fmt-check check diagram clean
 
