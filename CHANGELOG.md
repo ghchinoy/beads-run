@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/ghchinoy/beads-run/compare/v0.5.0...v0.6.0) (2027-01-01)
+
+
+### Features
+
+* **info:** expose supported bd and Dolt versions in /api/info, OCI labels, and release metadata (beads-run-pqz) ([20fb677](https://github.com/ghchinoy/beads-run/commit/20fb67742e2c785f84c1dae4cd5ccd2502345fa4))
+* **mcp:** adopt mcpkit/transport multiplexer, netsec ingress hardening, and NewHTTPServer (beads-run-72o.3) ([d6cb976](https://github.com/ghchinoy/beads-run/commit/d6cb9762b82f4345f8e8e1781ff49775169b1389))
+* **mcp:** singleton MCP server, X-GitHub-Token context middleware, and mcpkit/telemetry (beads-run-72o.2) ([03d9a8a](https://github.com/ghchinoy/beads-run/commit/03d9a8a4f74324b398c9fb910635efe13d9d04a2))
+* **mcp:** upgrade MCP domain surface, beads:// resources, and in-memory client tests (beads-run-72o.4) ([6e3fa0b](https://github.com/ghchinoy/beads-run/commit/6e3fa0bd9ece84397f5c66e62e441cd888f46c90))
+* **ui:** add deployment info and agent onboarding modal in header (beads-run-yw8) ([b63e721](https://github.com/ghchinoy/beads-run/commit/b63e7218bdcb806035f19369994455c07bd32588))
+
+
+### Bug Fixes
+
+* **sync:** discover newly onboarded GCS projects on Sync remote and project menu open (beads-run-10c) ([2fea38c](https://github.com/ghchinoy/beads-run/commit/2fea38c64a88c71bb6c7a7b2d5f277da3d558022))
+
 ## [0.5.0](https://github.com/ghchinoy/beads-run/compare/v0.4.0...v0.5.0) (2027-01-01)
 
 
