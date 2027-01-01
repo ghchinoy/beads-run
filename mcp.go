@@ -11,8 +11,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ghchinoy/mcpkit/netsec"
 	"github.com/ghchinoy/mcpkit/telemetry"
+	"github.com/ghchinoy/mcpkit/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	// defaultMCPTrustedProxyHops trusts 1 reverse-proxy hop (Cloud Run's GFE).
+	defaultMCPTrustedProxyHops = 1
+	mcpRateLimitRetryAfterSec  = 5
 )
 
 type mcpContextKey int
@@ -123,18 +131,37 @@ func (s *server) singletonMCPServer() *mcp.Server {
 	return s.mcpServer
 }
 
-// mcpHandler returns a stateless Streamable HTTP MCP handler suitable for
-// multi-instance Cloud Run deployments behind IAP/IAM.
+// mcpHandler returns a dual-transport MCP HTTP handler (stateless Streamable
+// HTTP + legacy SSE fallback) suitable for multi-instance Cloud Run deployments
+// behind IAP/IAM, hardened with per-IP rate limiting, request body caps, and
+// per-request X-GitHub-Token isolation.
 func (s *server) mcpHandler() http.Handler {
 	mcpSrv := s.singletonMCPServer()
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+	mux := transport.NewMultiplexer(func(*http.Request) *mcp.Server {
 		return mcpSrv
-	}, &mcp.StreamableHTTPOptions{
-		Stateless:    true,
-		JSONResponse: true,
-		Logger:       telemetry.StatelessServerLogger(s.log()),
+	}, &transport.MultiplexerOptions{
+		Logger:           s.log(),
+		TrustedProxyHops: defaultMCPTrustedProxyHops,
+		StreamKeepAlive:  transport.DefaultStreamKeepAlive,
 	})
-	return withMCPUserToken(h)
+
+	limiter := s.mcpLimiter
+	if limiter == nil {
+		limiter = netsec.DefaultRateLimiters().MCP
+	}
+	maxBody := s.mcpMaxBodyBytes
+	if maxBody <= 0 {
+		maxBody = netsec.DefaultMaxMCPRequestBodyBytes
+	}
+
+	rateLimit := limiter.Middleware("mcp", mcpRateLimitRetryAfterSec,
+		netsec.WithTrustedProxyHops(defaultMCPTrustedProxyHops),
+	)
+	return rateLimit(
+		netsec.MaxBodyBytes(maxBody)(
+			withMCPUserToken(mux),
+		),
+	)
 }
 
 func (s *server) newMCPServer() *mcp.Server {

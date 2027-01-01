@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ghchinoy/mcpkit/netsec"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -44,17 +45,19 @@ const (
 
 // server holds the dependencies shared by all HTTP handlers.
 type server struct {
-	baseGCSURI  string
-	bdVersion   string
-	doltVersion string
-	catalog     *projectCatalog
-	workspaces  *workspaceManager
-	runner      bdRunner
-	github      *githubSource
-	uiDir       string
-	logger      *slog.Logger
-	mcpServer   *mcp.Server
-	mcpOnce     sync.Once
+	baseGCSURI      string
+	bdVersion       string
+	doltVersion     string
+	catalog         *projectCatalog
+	workspaces      *workspaceManager
+	runner          bdRunner
+	github          *githubSource
+	uiDir           string
+	logger          *slog.Logger
+	mcpServer       *mcp.Server
+	mcpOnce         sync.Once
+	mcpLimiter      *netsec.IPRateLimiter
+	mcpMaxBodyBytes int64
 }
 
 func (s *server) log() *slog.Logger {

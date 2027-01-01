@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ghchinoy/mcpkit/netsec"
 	"github.com/ghchinoy/mcpkit/telemetry"
+	"github.com/ghchinoy/mcpkit/transport"
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -42,11 +45,41 @@ func callMCPWithHeaders(t *testing.T, handler http.Handler, payload any, headers
 
 	var resp map[string]any
 	if rec.Body.Len() > 0 {
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("decoding MCP response (%d): %v\nbody: %s", rec.Code, err, rec.Body.String())
-		}
+		resp = decodeMCPHTTPResponse(t, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes())
 	}
 	return rec.Code, rec.Header(), resp
+}
+
+// decodeMCPHTTPResponse parses either an SSE-framed Streamable HTTP response
+// ("text/event-stream" with "data: {...}" lines) or a plain JSON response.
+func decodeMCPHTTPResponse(t *testing.T, status int, contentType string, body []byte) map[string]any {
+	t.Helper()
+	var payload []byte
+	if strings.HasPrefix(contentType, "text/event-stream") {
+		scanner := bufio.NewScanner(bytes.NewReader(body))
+		scanner.Buffer(make([]byte, 0, 64*1024), 4<<20)
+		var dataLines []string
+		for scanner.Scan() {
+			line := scanner.Text()
+			if data, ok := strings.CutPrefix(line, "data:"); ok {
+				dataLines = append(dataLines, strings.TrimSpace(data))
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			t.Fatalf("scanning SSE MCP response (%d): %v", status, err)
+		}
+		if len(dataLines) == 0 {
+			t.Fatalf("no SSE data frame in MCP response (%d)\nbody: %s", status, string(body))
+		}
+		payload = []byte(strings.Join(dataLines, "\n"))
+	} else {
+		payload = body
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(payload, &resp); err != nil {
+		t.Fatalf("decoding MCP response (%d, %q): %v\nbody: %s", status, contentType, err, string(body))
+	}
+	return resp
 }
 
 func TestMCPEndpoint_ListToolsAndCallInfo(t *testing.T) {
@@ -633,12 +666,14 @@ func TestMCP_TelemetryAndRecoveryMiddleware(t *testing.T) {
 	}
 	gotFields := map[string]any{
 		"event":      completed["event"],
+		"transport":  completed["transport"],
 		"tool":       completed["tool"],
 		"project_id": completed["project_id"],
 		"ok":         completed["ok"],
 	}
 	wantFields := map[string]any{
 		"event":      "mcp_request_completed",
+		"transport":  telemetry.TransportStreamableHTTP,
 		"tool":       "beads_list_issues",
 		"project_id": "proj",
 		"ok":         true,
@@ -670,5 +705,105 @@ func TestMCP_TelemetryAndRecoveryMiddleware(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"event":"mcp_request_completed"`) || !strings.Contains(buf.String(), `"is_error":true`) {
 		t.Errorf("expected mcp_request_completed with is_error=true after panic, got:\n%s", buf.String())
+	}
+}
+
+func TestMCP_IngressHardening(t *testing.T) {
+	t.Run("max_body_bytes_rejects_oversized_payload", func(t *testing.T) {
+		srv := &server{
+			baseGCSURI:      "gs://test-bucket/beads",
+			uiDir:           t.TempDir(),
+			mcpMaxBodyBytes: 128,
+		}
+		h := srv.routes()
+
+		oversized := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"` + strings.Repeat("a", 256) + `"}}`
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(oversized))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("oversized POST /mcp status = %d, want 413 (body=%s)", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("get_sets_x_accel_buffering_no", func(t *testing.T) {
+		srv := &server{
+			baseGCSURI: "gs://test-bucket/beads",
+			uiDir:      t.TempDir(),
+		}
+		h := srv.routes()
+
+		// GET /mcp with MCP-Protocol-Version routes to stateless Streamable HTTP,
+		// which returns 405 immediately after Multiplexer sets X-Accel-Buffering: no.
+		req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		req.Header.Set("Accept", "text/event-stream")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if got := rec.Header().Get("X-Accel-Buffering"); got != "no" {
+			t.Errorf("GET /mcp X-Accel-Buffering = %q, want %q", got, "no")
+		}
+	})
+
+	t.Run("rate_limiter_enforces_429_and_retry_after", func(t *testing.T) {
+		srv := &server{
+			baseGCSURI: "gs://test-bucket/beads",
+			uiDir:      t.TempDir(),
+			mcpLimiter: netsec.NewIPRateLimiter(0, 2, 16),
+		}
+		h := srv.routes()
+
+		payload := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+		headers := map[string]string{"X-Forwarded-For": "203.0.113.10"}
+
+		for i := range 2 {
+			code, _, _ := callMCPWithHeaders(t, h, payload, headers)
+			if code != http.StatusOK {
+				t.Fatalf("request %d status = %d, want 200", i+1, code)
+			}
+		}
+
+		// 3rd request from the same IP exceeds burst=2 -> 429 with Retry-After.
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("X-Forwarded-For", "203.0.113.10")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusTooManyRequests {
+			t.Errorf("3rd request status = %d, want 429 (body=%s)", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Retry-After"); got != "5" {
+			t.Errorf("429 Retry-After = %q, want %q", got, "5")
+		}
+	})
+}
+
+func TestNewHTTPServer_Config(t *testing.T) {
+	srv := transport.NewHTTPServer(":8080", http.NewServeMux())
+	got := map[string]any{
+		"addr":                srv.Addr,
+		"read_header_timeout": srv.ReadHeaderTimeout,
+		"read_timeout":        srv.ReadTimeout,
+		"write_timeout":       srv.WriteTimeout,
+		"idle_timeout":        srv.IdleTimeout,
+		"max_header_bytes":    srv.MaxHeaderBytes,
+	}
+	want := map[string]any{
+		"addr":                ":8080",
+		"read_header_timeout": 10 * time.Second,
+		"read_timeout":        time.Duration(0),
+		"write_timeout":       time.Duration(0),
+		"idle_timeout":        120 * time.Second,
+		"max_header_bytes":    transport.DefaultMaxHeaderBytes,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("transport.NewHTTPServer config mismatch (-want +got):\n%s", diff)
 	}
 }
