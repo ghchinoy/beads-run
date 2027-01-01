@@ -26,7 +26,6 @@ import {
   IssueSelectEvent,
   STATUSES,
   priorityTone,
-  statusColor,
   statusLabel,
   statusTone,
   typeIcon,
@@ -107,7 +106,22 @@ export class BeadsBoard extends LitElement {
         background: var(--lustrous-color-surface-container-low);
         border: 1px solid var(--lustrous-color-on-surface-low);
         border-radius: var(--lustrous-radius-l);
-        border-top: 4px solid var(--column-color);
+        border-top: 4px solid var(--lustrous-color-outline);
+      }
+      .column[data-status='open'] {
+        border-top-color: var(--lustrous-color-positive);
+      }
+      .column[data-status='in_progress'] {
+        border-top-color: var(--lustrous-color-primary);
+      }
+      .column[data-status='blocked'] {
+        border-top-color: var(--lustrous-color-error);
+      }
+      .column[data-status='deferred'] {
+        border-top-color: var(--lustrous-color-warning);
+      }
+      .column[data-status='closed'] {
+        border-top-color: var(--lustrous-color-outline);
       }
       .column header {
         display: flex;
@@ -343,7 +357,7 @@ export class BeadsBoard extends LitElement {
               const list = byStatus.get(status) ?? [];
               const total = totalsByStatus.get(status) ?? 0;
               return html`
-                <section class="column" style="--column-color: ${statusColor(status)}">
+                <section class="column" data-status=${status}>
                   <header>
                     <span>${statusLabel(status)}</span>
                     <lustrous-badge tone=${statusTone(status)}>

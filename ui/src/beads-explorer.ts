@@ -18,6 +18,67 @@ import { renderIcon } from '@ghchinoy/lustrous-lit/components/lustrous-icon';
 import type { LustrousMenuItem } from '@ghchinoy/lustrous-lit/components/lustrous-menu';
 import type { LustrousTabItem } from '@ghchinoy/lustrous-lit/components/lustrous-tabs';
 
+import {
+  add,
+  bolt,
+  check,
+  checkBox,
+  checkCircle,
+  chevronDown,
+  clock,
+  close,
+  code,
+  compass,
+  contrast,
+  copy,
+  database,
+  devices,
+  filterList,
+  flag,
+  folderOpen,
+  layers,
+  lock,
+  networkNode,
+  person,
+  refresh,
+  registerLustrousIcons,
+  remove,
+  settingsAlt,
+  sync,
+  target,
+  verifiedUser,
+} from '@ghchinoy/lustrous-lit/icons';
+
+registerLustrousIcons({
+  add,
+  bolt,
+  check,
+  checkBox,
+  checkCircle,
+  chevronDown,
+  clock,
+  close,
+  code,
+  compass,
+  contrast,
+  copy,
+  database,
+  devices,
+  filterList,
+  flag,
+  folderOpen,
+  layers,
+  lock,
+  networkNode,
+  person,
+  refresh,
+  remove,
+  settingsAlt,
+  sync,
+  target,
+  verifiedUser,
+});
+
 import '@ghchinoy/lustrous-lit/components/lustrous-badge';
 import '@ghchinoy/lustrous-lit/components/lustrous-banner';
 import '@ghchinoy/lustrous-lit/components/lustrous-box';
@@ -407,6 +468,7 @@ export class BeadsExplorer extends LitElement {
   }
 
   private onGitHubDialogAction(e: CustomEvent<{ action: 'primary' | 'secondary' }>) {
+    if (e.target !== e.currentTarget) return;
     if (e.detail.action === 'primary') {
       if (!this.submitGitHubInput()) {
         e.preventDefault();
@@ -511,6 +573,7 @@ export class BeadsExplorer extends LitElement {
   }
 
   private onTabChange(e: CustomEvent<{ value: string }>) {
+    if (e.target !== e.currentTarget) return;
     const name = e.detail.value as View;
     if (VIEWS.includes(name) && name !== this.view) {
       this.view = name;
@@ -968,6 +1031,7 @@ export class BeadsExplorer extends LitElement {
         ?open=${this.githubDialogOpen}
         @lustrous-action=${this.onGitHubDialogAction}
         @lustrous-toggle=${(e: CustomEvent<{ open: boolean }>) => {
+          if (e.target !== e.currentTarget) return;
           this.githubDialogOpen = e.detail.open;
         }}
       >

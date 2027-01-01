@@ -220,7 +220,7 @@ export class BeadsDispatch extends LitElement {
       }
       .cell-ready {
         font-weight: 700;
-        color: var(--lustrous-color-positive, var(--lustrous-color-primary));
+        color: var(--lustrous-color-positive);
       }
       .matrix-cell-btn.active .cell-ready {
         color: inherit;

@@ -1,6 +1,31 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { lustrousBase, lustrousFocusRing, lustrousType } from '@ghchinoy/lustrous-lit/theme';
+import {
+  activity,
+  arrowDownward,
+  arrowForward,
+  aspectRatio,
+  chevronLeft,
+  chevronRight,
+  pause,
+  play,
+  registerLustrousIcons,
+  undo,
+} from '@ghchinoy/lustrous-lit/icons';
+
+registerLustrousIcons({
+  activity,
+  arrowDownward,
+  arrowForward,
+  aspectRatio,
+  chevronLeft,
+  chevronRight,
+  pause,
+  play,
+  undo,
+});
+
 import '@ghchinoy/lustrous-lit/components/lustrous-badge';
 import '@ghchinoy/lustrous-lit/components/lustrous-banner';
 import '@ghchinoy/lustrous-lit/components/lustrous-box';
@@ -158,14 +183,36 @@ export class BeadsGraph extends LitElement {
         border-radius: 2px;
         margin-inline-end: 4px;
         vertical-align: middle;
+        background: var(--lustrous-color-outline);
+      }
+      .swatch[data-status='open'] {
+        background: var(--lustrous-color-positive);
+      }
+      .swatch[data-status='in_progress'] {
+        background: var(--lustrous-color-primary);
+      }
+      .swatch[data-status='blocked'] {
+        background: var(--lustrous-color-error);
+      }
+      .swatch[data-status='deferred'] {
+        background: var(--lustrous-color-warning);
+      }
+      .swatch[data-status='closed'] {
+        background: var(--lustrous-color-outline);
       }
       .line {
         display: inline-block;
         width: 18px;
         height: 0;
-        border-top: 2px solid #94a3b8;
+        border-top: 2px solid var(--lustrous-color-outline);
         margin-inline-end: 4px;
         vertical-align: middle;
+      }
+      .line.blocks {
+        border-color: var(--lustrous-color-error);
+      }
+      .line.relates {
+        border-top-style: dashed;
       }
       #cy {
         position: relative;
@@ -534,11 +581,11 @@ export class BeadsGraph extends LitElement {
           @lustrous-change=${this.onDirectionChange}
         ></lustrous-segmented-control>
         <div class="legend">
-          ${Object.entries(STATUS_COLORS).map(
-            ([s, c]) => html`<span><span class="swatch" style="background:${c}"></span>${statusLabel(s)}</span>`,
+          ${Object.keys(STATUS_COLORS).map(
+            (s) => html`<span><span class="swatch" data-status=${s}></span>${statusLabel(s)}</span>`,
           )}
-          <span><span class="line" style="border-color:#dc2626"></span>blocks</span>
-          <span><span class="line" style="border-top-style:dashed"></span>relates to</span>
+          <span><span class="line blocks"></span>blocks</span>
+          <span><span class="line relates"></span>relates to</span>
           <span>thick border = P0/P1 · dashed = closed</span>
         </div>
       </div>

@@ -10,7 +10,6 @@ import '@ghchinoy/lustrous-lit/components/lustrous-text';
 import type { ListedIssue } from './api';
 import {
   IssueSelectEvent,
-  PRIORITY_COLORS,
   priorityTone,
   statusLabel,
   statusTone,
@@ -84,12 +83,27 @@ export class BeadsTree extends LitElement {
         padding: var(--lustrous-space-xs) var(--lustrous-space-m);
         border-radius: var(--lustrous-radius-m);
         border: 1px solid transparent;
-        border-inline-start: 3px solid var(--priority-color, transparent);
+        border-inline-start: 3px solid transparent;
         background: transparent;
         color: var(--lustrous-color-on-surface);
         font: inherit;
         cursor: pointer;
         text-align: start;
+      }
+      .row[data-priority='0'] {
+        border-inline-start-color: var(--lustrous-color-error);
+      }
+      .row[data-priority='1'] {
+        border-inline-start-color: var(--lustrous-color-warning);
+      }
+      .row[data-priority='2'] {
+        border-inline-start-color: var(--lustrous-color-primary);
+      }
+      .row[data-priority='3'] {
+        border-inline-start-color: var(--lustrous-color-outline);
+      }
+      .row[data-priority='4'] {
+        border-inline-start-color: var(--lustrous-color-outline-variant);
       }
       .row.selected {
         background: var(--lustrous-color-primary-container);
@@ -165,7 +179,6 @@ export class BeadsTree extends LitElement {
     const hasChildren = node.children.length > 0;
     const isExpanded = this.expanded.has(issue.id);
     const isSelected = issue.id === this.selectedId;
-    const priorityColor = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS[3];
 
     return html`
       <li role="treeitem" aria-expanded=${hasChildren ? String(isExpanded) : nothing} aria-selected=${String(isSelected)}>
@@ -182,7 +195,7 @@ export class BeadsTree extends LitElement {
           <button
             type="button"
             class="row state-layer focus-ring ${isSelected ? 'selected' : ''}"
-            style="--priority-color: ${priorityColor}"
+            data-priority=${issue.priority}
             @click=${() => this.selectIssue(issue.id)}
           >
             <div class="title">
