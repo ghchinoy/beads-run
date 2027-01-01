@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/ghchinoy/beads-run/compare/v0.6.0...v0.7.0) (2027-01-01)
+
+
+### Features
+
+* **ui:** render issue comments, notes, design, and acceptance criteria in details panel (beads-run-7xs) ([a96639a](https://github.com/ghchinoy/beads-run/commit/a96639a6954603ec59f8dfce919ecef9c57e268d))
+
+
+### Bug Fixes
+
+* **dolt:** drop orphaned server database when cloneInto fails (beads-run-071) ([a9afbfa](https://github.com/ghchinoy/beads-run/commit/a9afbfaafad8338a9440f4f69b56b1576bbee60e))
+* **mcp:** typed OutputSchema, GCS show unwrap, assignee/limit filters & sync errors (beads-run-744) ([973dd77](https://github.com/ghchinoy/beads-run/commit/973dd775277022581dd85c4a7d78ce5bfa516a6d))
+
 ## [0.6.0](https://github.com/ghchinoy/beads-run/compare/v0.5.0...v0.6.0) (2027-01-01)
 
 
